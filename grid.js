@@ -319,10 +319,16 @@ function renderGrid() {
     }
 
     if (!p.tile.locked) {
-      el.addEventListener('click', () => rotatePlacement(p));
+      el.addEventListener('click', () => {
+        dbg(`CLICK ${p.tile.name} rot=${p.tile.rot}`);
+        rotatePlacement(p);
+      });
       el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
       el.addEventListener('dragend', () => { el.style.opacity = '1'; });
-      el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
+      el.addEventListener('touchstart', (e) => {
+        dbg(`TOUCHSTART ${p.tile.name}`);
+        onTouchStart(e, 'grid', p);
+      }, { passive: true });
     }
     c.appendChild(el);
   }
@@ -577,6 +583,7 @@ function onTouchEnd(e) {
   if (!touchMoved) {
     if (touchData.source === 'grid') {
       e.preventDefault(); // suppress synthetic click
+      dbg(`TOUCHEND-TAP ${touchData.placement.tile.name} → rotate (preventDefault called)`);
       rotatePlacement(touchData.placement);
     }
     touchData = null;

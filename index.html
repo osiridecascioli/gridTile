@@ -186,7 +186,17 @@ h1 {
   </div>
   <div id="grid-container"></div>
   <div id="staging"></div>
+  <div id="debug-log" style="margin-top:8px;width:min(90vw,90vh);max-height:120px;overflow-y:auto;background:#111;color:#0f0;font-family:monospace;font-size:0.65rem;padding:6px;border-radius:6px;"></div>
 
+  <script>
+  const _dbg = document.getElementById('debug-log');
+  function dbg(msg) {
+    const line = document.createElement('div');
+    line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    _dbg.prepend(line);
+    if (_dbg.children.length > 30) _dbg.lastChild.remove();
+  }
+  </script>
   <script src="grid.js"></script>
 </body>
 </html>
