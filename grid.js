@@ -312,7 +312,7 @@ function renderGrid() {
     if (!p.tile.locked) {
       el.addEventListener('click', () => rotatePlacement(p));
       el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
-      el.addEventListener('dragend', () => { el.style.opacity = '1'; });
+      el.addEventListener('dragend', () => { el.style.opacity = '1'; hideHighlight(); });
       el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
     }
     c.appendChild(el);
@@ -346,6 +346,38 @@ function renderStaging() {
 
 // === INTERACTION ===
 let dragData = null; // { source: 'grid'|'staging', tileId, placement }
+
+// === DROP HIGHLIGHT ===
+let highlightEl = null;
+
+function showHighlight(clientX, clientY, gw, gh) {
+  const container = document.getElementById('grid-container');
+  const rect = container.getBoundingClientRect();
+  const px_x = clientX - rect.left;
+  const px_y = clientY - rect.top;
+  const unitX = container.clientWidth / GC;
+  const unitY = container.clientHeight / GR;
+
+  let gx = Math.round(px_x / unitX - gw / 2);
+  let gy = Math.round(px_y / unitY - gh / 2);
+  gx = Math.max(0, Math.min(GC - gw, gx));
+  gy = Math.max(0, Math.min(GR - gh, gy));
+
+  if (!highlightEl) {
+    highlightEl = document.createElement('div');
+    highlightEl.className = 'drop-highlight';
+    container.appendChild(highlightEl);
+  }
+  highlightEl.style.left = (gx * unitX) + 'px';
+  highlightEl.style.top = (gy * unitY) + 'px';
+  highlightEl.style.width = (gw * unitX) + 'px';
+  highlightEl.style.height = (gh * unitY) + 'px';
+  highlightEl.style.display = 'block';
+}
+
+function hideHighlight() {
+  if (highlightEl) highlightEl.style.display = 'none';
+}
 
 function rotatePlacement(p) {
   p.tile.rot = (p.tile.rot + 90) % 360;
@@ -500,11 +532,24 @@ function handleDrop(clientX, clientY) {
   render();
 }
 
+function getDragSize() {
+  if (!dragData) return [2, 2];
+  if (dragData.source === 'grid') return [dragData.placement.gw, dragData.placement.gh];
+  return tileSize(dragData.tile);
+}
+
 function setupGridDrop() {
   const container = document.getElementById('grid-container');
-  container.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+  container.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const [gw, gh] = getDragSize();
+    showHighlight(e.clientX, e.clientY, gw, gh);
+  });
+  container.addEventListener('dragleave', hideHighlight);
   container.addEventListener('drop', e => {
     e.preventDefault();
+    hideHighlight();
     handleDrop(e.clientX, e.clientY);
   });
 }
@@ -556,10 +601,19 @@ function onTouchMove(e) {
     e.preventDefault();
     ghostEl.style.left = (touch.clientX - 30) + 'px';
     ghostEl.style.top = (touch.clientY - 30) + 'px';
+    // Show highlight
+    let gw, gh;
+    if (touchData.source === 'grid') {
+      gw = touchData.placement.gw; gh = touchData.placement.gh;
+    } else {
+      [gw, gh] = tileSize(touchData.tile);
+    }
+    showHighlight(touch.clientX, touch.clientY, gw, gh);
   }
 }
 
 function onTouchEnd(e) {
+  hideHighlight();
   if (ghostEl) { ghostEl.remove(); ghostEl = null; }
   if (!touchData) return;
 
