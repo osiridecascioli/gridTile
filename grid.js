@@ -135,6 +135,7 @@ function generateRandom() {
     const tiles = shuffle(createAllTiles());
     tiles.forEach(t => {
       t.rot = randomRot();
+      t.locked = false;
       if (isHalf(t)) t._orient = Math.random()<0.5 ? 'h' : 'v';
     });
     const grid = emptyGrid();
@@ -226,19 +227,31 @@ function renderGrid() {
 
   for (const p of placements) {
     const el = document.createElement('div');
-    el.className = 'tile ' + p.tile.type;
+    el.className = 'tile ' + p.tile.type + (p.tile.locked ? ' locked' : '');
     el.style.position = 'absolute';
     el.style.left = (p.gx * unit) + 'px';
     el.style.top = (p.gy * unit) + 'px';
     el.style.width = (p.gw * unit - 2) + 'px';
     el.style.height = (p.gh * unit - 2) + 'px';
     el.dataset.tileId = p.tile.id;
-    el.draggable = true;
+    el.draggable = !p.tile.locked;
 
     // Name label
     const label = document.createElement('span');
     label.textContent = p.tile.name;
     el.appendChild(label);
+
+    // Lock checkbox
+    const lockWrap = document.createElement('label');
+    lockWrap.className = 'lock-wrap';
+    lockWrap.addEventListener('click', e => e.stopPropagation());
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!p.tile.locked;
+    cb.addEventListener('change', () => { p.tile.locked = cb.checked; render(); });
+    lockWrap.appendChild(cb);
+    lockWrap.appendChild(document.createTextNode('🔒'));
+    el.appendChild(lockWrap);
 
     // Dot indicator for orientation (all tiles except empty)
     if (p.tile.type !== T.EMPTY) {
@@ -248,10 +261,12 @@ function renderGrid() {
       el.appendChild(dot);
     }
 
-    el.addEventListener('click', () => rotatePlacement(p));
-    el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
-    el.addEventListener('dragend', () => { el.style.opacity = '1'; });
-    el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
+    if (!p.tile.locked) {
+      el.addEventListener('click', () => rotatePlacement(p));
+      el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
+      el.addEventListener('dragend', () => { el.style.opacity = '1'; });
+      el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
+    }
     c.appendChild(el);
   }
 }
@@ -360,6 +375,9 @@ function handleDrop(clientX, clientY) {
     gxMouse >= p.gx && gxMouse < p.gx + p.gw &&
     gyMouse >= p.gy && gyMouse < p.gy + p.gh
   );
+
+  // Can't drop onto a locked tile
+  if (target && target.tile.locked) { dragData = null; render(); return; }
 
   if (dragData.source === 'grid' && target) {
     const src = fromPlacement;
@@ -515,6 +533,16 @@ function onTouchEnd(e) {
 
 document.addEventListener('touchmove', onTouchMove, { passive: false });
 document.addEventListener('touchend', onTouchEnd);
+
+// === LOCK ===
+function blockAll() {
+  placements.forEach(p => p.tile.locked = true);
+  render();
+}
+function unlockAll() {
+  placements.forEach(p => p.tile.locked = false);
+  render();
+}
 
 // === INIT ===
 generateRandom();
