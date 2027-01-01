@@ -53,6 +53,21 @@ function tileSize(tile) {
   return tile._orient === 'h' ? [1, 2] : [2, 1];
 }
 
+// === IMAGE LOADING ===
+// Tracks which tile IDs have images available
+const tileImages = {};
+const ALL_IDS = ['arena','mercato','tempio','vasche','tunnel',
+  'pylon-a','pylon-b','half-e1','half-e2','half-e3','half-e4','empty'];
+
+function preloadImages() {
+  for (const id of ALL_IDS) {
+    const img = new Image();
+    img.onload = () => { tileImages[id] = true; render(); };
+    img.onerror = () => { tileImages[id] = false; };
+    img.src = `img/${id}.jpg`;
+  }
+}
+
 function isHalf(tile) {
   return tile.type === T.HALF_PYLON || tile.type === T.HALF_EMPTY;
 }
@@ -236,10 +251,19 @@ function renderGrid() {
     el.dataset.tileId = p.tile.id;
     el.draggable = !p.tile.locked;
 
-    // Name label
-    const label = document.createElement('span');
-    label.textContent = p.tile.name;
-    el.appendChild(label);
+    // Tile image (if available) or name label
+    const imgSrc = `img/${p.tile.id}.jpg`;
+    if (tileImages[p.tile.id]) {
+      const img = document.createElement('img');
+      img.className = 'tile-img';
+      img.src = imgSrc;
+      img.style.transform = `rotate(${p.tile.rot}deg)`;
+      el.appendChild(img);
+    } else {
+      const label = document.createElement('span');
+      label.textContent = p.tile.name;
+      el.appendChild(label);
+    }
 
     // Lock checkbox
     const lockWrap = document.createElement('label');
@@ -279,7 +303,15 @@ function renderStaging() {
     d.className = 'tile ' + t.type;
     d.style.width = '60px';
     d.style.height = isHalf(t) ? '30px' : '60px';
-    d.textContent = t.name;
+    if (tileImages[t.id]) {
+      const img = document.createElement('img');
+      img.className = 'tile-img';
+      img.src = `img/${t.id}.jpg`;
+      img.style.transform = `rotate(${t.rot}deg)`;
+      d.appendChild(img);
+    } else {
+      d.textContent = t.name;
+    }
     d.draggable = true;
     d.addEventListener('dragstart', (e) => onDragStartStaging(e, t));
     d.addEventListener('dragend', () => { d.style.opacity = '1'; });
@@ -551,6 +583,7 @@ function unlockAll() {
 }
 
 // === INIT ===
+preloadImages();
 generateRandom();
 setupGridDrop();
 setupStagingDrop();
