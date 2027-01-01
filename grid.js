@@ -128,28 +128,36 @@ function validateLines(plcs) {
 // Strategy: find first empty cell, try fitting each remaining tile there.
 // Much faster than trying all positions for each tile.
 
-function generate() {
+function generateRandom() {
+  // Fast: generate, then validate. Retry if invalid.
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const tiles = shuffle(createAllTiles());
+    tiles.forEach(t => {
+      t.rot = randomRot();
+      if (isHalf(t)) t._orient = Math.random()<0.5 ? 'h' : 'v';
+    });
+    const grid = emptyGrid();
+    const result = [];
+    const used = new Set();
+    if (fillNext(grid, tiles, result, used) && validateLines(result)) {
+      placements = result;
+      staging = [];
+      render();
+      return;
+    }
+  }
+  // Fallback: accept without validation
   const tiles = shuffle(createAllTiles());
   tiles.forEach(t => {
     t.rot = randomRot();
     if (isHalf(t)) t._orient = Math.random()<0.5 ? 'h' : 'v';
   });
-
-  const grid = emptyGrid();
-  const result = [];
-  const used = new Set();
-
-  if (fillNext(grid, tiles, result, used)) {
-    if (validateLines(result)) {
-      placements = result;
-      staging = [];
-      return true;
-    }
-  }
-  return false;
+  const grid = emptyGrid(), result = [], used = new Set();
+  fillNext(grid, tiles, result, used);
+  placements = result; staging = [];
+  render();
 }
 
-// Find first empty cell (top-left scan)
 function firstEmpty(grid) {
   for (let y=0; y<G; y++)
     for (let x=0; x<G; x++)
@@ -159,10 +167,9 @@ function firstEmpty(grid) {
 
 function fillNext(grid, tiles, result, used) {
   const empty = firstEmpty(grid);
-  if (!empty) return true; // board full
+  if (!empty) return true;
   const [ex, ey] = empty;
 
-  // Try each unused tile at this position
   const order = shuffle([...tiles.keys()].filter(i => !used.has(i)));
   for (const i of order) {
     const tile = tiles[i];
@@ -178,10 +185,9 @@ function fillNext(grid, tiles, result, used) {
       undoPlace(grid, ex, ey, gw, gh);
     }
 
-    // For halves, also try the other orientation
     if (isHalf(tile)) {
-      const origOrient = tile._orient;
-      tile._orient = origOrient === 'h' ? 'v' : 'h';
+      const orig = tile._orient;
+      tile._orient = orig === 'h' ? 'v' : 'h';
       const [gw2, gh2] = tileSize(tile);
       if (canPlace(grid, ex, ey, gw2, gh2)) {
         doPlace(grid, ex, ey, gw2, gh2, tile.id);
@@ -192,19 +198,10 @@ function fillNext(grid, tiles, result, used) {
         result.pop();
         undoPlace(grid, ex, ey, gw2, gh2);
       }
-      tile._orient = origOrient; // restore
+      tile._orient = orig;
     }
   }
   return false;
-}
-
-function generateRandom() {
-  for (let i=0; i<200; i++) {
-    if (generate()) { render(); return; }
-  }
-  // fallback after 200 attempts — accept best effort
-  generate();
-  render();
 }
 
 // === RENDER ===
