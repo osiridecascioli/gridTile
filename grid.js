@@ -625,8 +625,57 @@ function unlockAll() {
   render();
 }
 
+// === SAVE / LOAD via URL ===
+function saveToUrl() {
+  // Format: grid=RxC&t=id,gx,gy,gw,gh,rot;id,gx,gy,gw,gh,rot;...
+  const grid = `${ROWS}x${COLS}`;
+  const t = placements.map(p =>
+    `${p.tile.id},${p.gx},${p.gy},${p.gw},${p.gh},${p.tile.rot}`
+  ).join(';');
+  const params = new URLSearchParams({ grid, t });
+  const url = `${location.origin}${location.pathname}?${params}`;
+  // Copy to clipboard
+  navigator.clipboard.writeText(url).then(() => {
+    alert('URL copiata negli appunti!');
+  }).catch(() => {
+    prompt('Copia questa URL:', url);
+  });
+}
+
+function loadFromUrl() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('t')) return false;
+
+  // Grid size
+  const grid = params.get('grid') || '3x3';
+  const [r, c] = grid.split('x').map(Number);
+  ROWS = r; COLS = c;
+  updateGridSize();
+  document.getElementById('grid-size').value = grid;
+
+  // Tiles
+  const allTiles = createAllTiles();
+  const tileMap = {};
+  allTiles.forEach(t => tileMap[t.id] = t);
+
+  const entries = params.get('t').split(';');
+  placements = [];
+  staging = [];
+  for (const entry of entries) {
+    const [id, gx, gy, gw, gh, rot] = entry.split(',');
+    const tile = tileMap[id];
+    if (!tile) continue;
+    tile.rot = parseInt(rot) || 0;
+    tile.locked = false;
+    if (isHalf(tile)) tile._orient = parseInt(gw) === 1 ? 'h' : 'v';
+    placements.push({ tile, gx:+gx, gy:+gy, gw:+gw, gh:+gh });
+  }
+  render();
+  return true;
+}
+
 // === INIT ===
 preloadImages();
-generateRandom();
+if (!loadFromUrl()) generateRandom();
 setupGridDrop();
 setupStagingDrop();
