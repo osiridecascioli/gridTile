@@ -249,7 +249,9 @@ function renderGrid() {
     }
 
     el.addEventListener('click', () => rotatePlacement(p));
-    el.addEventListener('dragstart', (e) => onDragStart(e, p));
+    el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
+    el.addEventListener('dragend', () => { el.style.opacity = '1'; });
+    el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
     c.appendChild(el);
   }
 }
@@ -263,16 +265,19 @@ function renderStaging() {
     d.style.width = '60px';
     d.style.height = isHalf(t) ? '30px' : '60px';
     d.textContent = t.name;
+    d.draggable = true;
+    d.addEventListener('dragstart', (e) => onDragStartStaging(e, t));
+    d.addEventListener('dragend', () => { d.style.opacity = '1'; });
+    d.addEventListener('touchstart', (e) => onTouchStart(e, 'staging', t), { passive: true });
     el.appendChild(d);
   }
 }
 
 // === INTERACTION ===
-function rotatePlacement(p) {
-  // Rotate 90° clockwise
-  p.tile.rot = (p.tile.rot + 90) % 360;
+let dragData = null; // { source: 'grid'|'staging', tileId, placement }
 
-  // Half tiles also swap shape
+function rotatePlacement(p) {
+  p.tile.rot = (p.tile.rot + 90) % 360;
   if (isHalf(p.tile)) {
     const oldW = p.gw, oldH = p.gh;
     p.gw = oldH; p.gh = oldW;
@@ -281,12 +286,192 @@ function rotatePlacement(p) {
   render();
 }
 
-function onDragStart(e, p) {
-  e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', p.tile.id);
+// --- Find placement at grid pixel coords ---
+function placementAtPx(px_x, px_y) {
+  const container = document.getElementById('grid-container');
+  const unit = container.clientWidth / G;
+  const gx = px_x / unit;
+  const gy = px_y / unit;
+  return placements.find(p =>
+    gx >= p.gx && gx < p.gx + p.gw &&
+    gy >= p.gy && gy < p.gy + p.gh
+  );
 }
 
-// Drag/drop will be expanded next
+// --- Swap two placements (positions, not tiles) ---
+function swapPlacements(a, b) {
+  const tmpGx = a.gx, tmpGy = a.gy, tmpGw = a.gw, tmpGh = a.gh;
+  // If same size, just swap positions
+  if (a.gw === b.gw && a.gh === b.gh) {
+    a.gx = b.gx; a.gy = b.gy;
+    b.gx = tmpGx; b.gy = tmpGy;
+    return true;
+  }
+  // Different sizes: swap tiles instead of positions
+  const tmpTile = a.tile;
+  a.tile = b.tile;
+  b.tile = tmpTile;
+  return true;
+}
+
+// --- Move grid tile to staging ---
+function toStaging(p) {
+  const idx = placements.indexOf(p);
+  if (idx === -1) return;
+  staging.push(p.tile);
+  placements.splice(idx, 1);
+}
+
+// --- Move staging tile to grid position ---
+function fromStaging(tile, gx, gy) {
+  const idx = staging.indexOf(tile);
+  if (idx === -1) return;
+  staging.splice(idx, 1);
+  const [gw, gh] = tileSize(tile);
+  placements.push({ tile, gx, gy, gw, gh });
+}
+
+// === DRAG (desktop) ===
+function onDragStartGrid(e, p) {
+  dragData = { source: 'grid', tileId: p.tile.id, placement: p };
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', p.tile.id);
+  e.target.style.opacity = '0.4';
+}
+
+function onDragStartStaging(e, tile) {
+  dragData = { source: 'staging', tileId: tile.id, tile };
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', tile.id);
+  e.target.style.opacity = '0.4';
+}
+
+function setupGridDrop() {
+  const container = document.getElementById('grid-container');
+  container.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+  container.addEventListener('drop', e => {
+    e.preventDefault();
+    if (!dragData) return;
+    const rect = container.getBoundingClientRect();
+    const px_x = e.clientX - rect.left;
+    const px_y = e.clientY - rect.top;
+    const target = placementAtPx(px_x, px_y);
+
+    if (dragData.source === 'grid') {
+      if (target && target !== dragData.placement) {
+        swapPlacements(dragData.placement, target);
+      }
+    } else if (dragData.source === 'staging') {
+      if (target) {
+        // Replace target: send it to staging, put dragged tile in its spot
+        const tile = dragData.tile;
+        const gx = target.gx, gy = target.gy;
+        toStaging(target);
+        fromStaging(tile, gx, gy);
+      }
+    }
+    dragData = null;
+    render();
+  });
+}
+
+function setupStagingDrop() {
+  const el = document.getElementById('staging');
+  el.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+  el.addEventListener('drop', e => {
+    e.preventDefault();
+    if (!dragData || dragData.source !== 'grid') return;
+    toStaging(dragData.placement);
+    dragData = null;
+    render();
+  });
+}
+
+// === TOUCH (mobile) ===
+let touchData = null;
+let touchMoved = false;
+let ghostEl = null;
+
+function onTouchStart(e, source, pOrTile) {
+  const touch = e.touches[0];
+  touchData = { source, startX: touch.clientX, startY: touch.clientY };
+  touchMoved = false;
+  if (source === 'grid') {
+    touchData.placement = pOrTile;
+    touchData.tileId = pOrTile.tile.id;
+  } else {
+    touchData.tile = pOrTile;
+    touchData.tileId = pOrTile.id;
+  }
+}
+
+function onTouchMove(e) {
+  if (!touchData) return;
+  const touch = e.touches[0];
+  const dx = touch.clientX - touchData.startX;
+  const dy = touch.clientY - touchData.startY;
+  if (!touchMoved && Math.abs(dx) + Math.abs(dy) > 10) {
+    touchMoved = true;
+    // Create ghost element
+    ghostEl = document.createElement('div');
+    ghostEl.className = 'tile-ghost';
+    ghostEl.textContent = touchData.source === 'grid' ? touchData.placement.tile.name : touchData.tile.name;
+    document.body.appendChild(ghostEl);
+  }
+  if (touchMoved && ghostEl) {
+    e.preventDefault();
+    ghostEl.style.left = (touch.clientX - 30) + 'px';
+    ghostEl.style.top = (touch.clientY - 30) + 'px';
+  }
+}
+
+function onTouchEnd(e) {
+  if (ghostEl) { ghostEl.remove(); ghostEl = null; }
+  if (!touchData) return;
+
+  if (!touchMoved) {
+    // Tap = rotate
+    if (touchData.source === 'grid') rotatePlacement(touchData.placement);
+    touchData = null;
+    return;
+  }
+
+  // Find drop target
+  const touch = e.changedTouches[0];
+  const container = document.getElementById('grid-container');
+  const stagingEl = document.getElementById('staging');
+  const gridRect = container.getBoundingClientRect();
+  const stagingRect = stagingEl.getBoundingClientRect();
+
+  const cx = touch.clientX, cy = touch.clientY;
+
+  if (cx >= gridRect.left && cx <= gridRect.right && cy >= gridRect.top && cy <= gridRect.bottom) {
+    // Dropped on grid
+    const target = placementAtPx(cx - gridRect.left, cy - gridRect.top);
+    if (touchData.source === 'grid' && target && target !== touchData.placement) {
+      swapPlacements(touchData.placement, target);
+    } else if (touchData.source === 'staging' && target) {
+      const tile = touchData.tile;
+      const gx = target.gx, gy = target.gy;
+      toStaging(target);
+      fromStaging(tile, gx, gy);
+    }
+  } else if (cx >= stagingRect.left && cx <= stagingRect.right && cy >= stagingRect.top && cy <= stagingRect.bottom) {
+    // Dropped on staging
+    if (touchData.source === 'grid') {
+      toStaging(touchData.placement);
+    }
+  }
+
+  touchData = null;
+  touchMoved = false;
+  render();
+}
+
+document.addEventListener('touchmove', onTouchMove, { passive: false });
+document.addEventListener('touchend', onTouchEnd);
 
 // === INIT ===
 generateRandom();
+setupGridDrop();
+setupStagingDrop();
