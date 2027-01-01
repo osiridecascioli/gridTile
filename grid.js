@@ -377,7 +377,12 @@ function handleDrop(clientX, clientY) {
   );
 
   // Can't drop onto a locked tile
-  if (target && target.tile.locked) { dragData = null; render(); return; }
+  if (target && target.tile.locked) { dragData = null; return; }
+
+  // Helper: check if any overlapping tile is locked (cancel if so)
+  function hasLockedOverlap(gx, gy, gw, gh, exclude) {
+    return overlapping(gx, gy, gw, gh, exclude).some(p => p.tile.locked);
+  }
 
   if (dragData.source === 'grid' && target) {
     const src = fromPlacement;
@@ -389,26 +394,26 @@ function handleDrop(clientX, clientY) {
       target.gx = tmpX; target.gy = tmpY;
       console.log(`Swap: ${src.tile.name} ↔ ${target.tile.name}`);
     } else {
-      // Different size: src takes target's spot, target + overlaps → staging
+      // Different size: check if any locked tile would be displaced
+      if (hasLockedOverlap(target.gx, target.gy, src.gw, src.gh, src)) {
+        console.log('Cancel: would displace locked tile');
+        dragData = null; return;
+      }
       const destX = target.gx, destY = target.gy;
-      const srcX = src.gx, srcY = src.gy;
-      // Remove src from grid temporarily
       const srcIdx = placements.indexOf(src);
       placements.splice(srcIdx, 1);
-      // Move everything at dest area to staging
       const victims = overlapping(destX, destY, src.gw, src.gh, null);
       for (const v of victims) toStaging(v);
-      // Place src at dest
       src.gx = destX; src.gy = destY;
       placements.push(src);
-      // Move everything at old src area to staging too (cleanup overlaps)
-      const srcVictims = overlapping(srcX, srcY, 0.1, 0.1, src);
-      // Don't cleanup — just leave the gap, user fills from staging
       console.log(`Move: ${src.tile.name} → ${destX},${destY} (displaced ${victims.length} tiles)`);
     }
   } else if (dragData.source === 'grid' && !target) {
-    // GRID → empty space: move there, displace overlaps
     const [gx, gy] = snapToGrid(px_x, px_y, fromPlacement.gw, fromPlacement.gh);
+    if (hasLockedOverlap(gx, gy, fromPlacement.gw, fromPlacement.gh, fromPlacement)) {
+      console.log('Cancel: would displace locked tile');
+      dragData = null; return;
+    }
     const srcIdx = placements.indexOf(fromPlacement);
     placements.splice(srcIdx, 1);
     const victims = overlapping(gx, gy, fromPlacement.gw, fromPlacement.gh, null);
@@ -416,7 +421,6 @@ function handleDrop(clientX, clientY) {
     fromPlacement.gx = gx; fromPlacement.gy = gy;
     placements.push(fromPlacement);
   } else if (dragData.source === 'staging') {
-    // STAGING → GRID
     const tile = dragData.tile;
     const [gw, gh] = tileSize(tile);
     let gx, gy;
@@ -425,10 +429,12 @@ function handleDrop(clientX, clientY) {
     } else {
       [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
     }
-    // Remove from staging
+    if (hasLockedOverlap(gx, gy, gw, gh, null)) {
+      console.log('Cancel: would displace locked tile');
+      dragData = null; return;
+    }
     const idx = staging.indexOf(tile);
     if (idx !== -1) staging.splice(idx, 1);
-    // Displace overlapping tiles to staging
     const victims = overlapping(gx, gy, gw, gh, null);
     for (const v of victims) toStaging(v);
     placements.push({ tile, gx, gy, gw, gh });
