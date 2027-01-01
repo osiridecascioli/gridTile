@@ -376,7 +376,7 @@ function showHighlight(clientX, clientY, gw, gh) {
 }
 
 function hideHighlight() {
-  if (highlightEl) highlightEl.style.display = 'none';
+  if (highlightEl) { highlightEl.remove(); highlightEl = null; }
 }
 
 function rotatePlacement(p) {
