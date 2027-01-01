@@ -167,9 +167,7 @@ function validateLines(plcs) {
 // Much faster than trying all positions for each tile.
 
 function generateRandom() {
-  console.time('generateRandom');
   for (let attempt = 0; attempt < 500; attempt++) {
-    const t0 = performance.now();
     const tiles = shuffle(createAllTiles());
     tiles.forEach(t => {
       t.rot = randomRot();
@@ -179,20 +177,14 @@ function generateRandom() {
     const grid = emptyGrid();
     const result = [];
     const used = new Set();
-    const filled = fillNext(grid, tiles, result, used);
-    const valid = filled && validateLines(result);
-    const ms = (performance.now() - t0).toFixed(1);
-    console.log(`Attempt ${attempt}: filled=${filled} valid=${valid} tiles=${result.length} (${ms}ms)`);
-    if (valid) {
+    if (fillNext(grid, tiles, result, used) && validateLines(result)) {
       placements = result;
       staging = [];
-      console.timeEnd('generateRandom');
-      console.log('Placements:', placements.map(p => `${p.tile.name}@${p.gx},${p.gy} ${p.gw}x${p.gh}`));
       render();
       return;
     }
   }
-  console.warn('FALLBACK: no valid layout in 100 attempts');
+  // Fallback
   const tiles = shuffle(createAllTiles());
   tiles.forEach(t => {
     t.rot = randomRot();
@@ -201,7 +193,6 @@ function generateRandom() {
   const grid = emptyGrid(), result = [], used = new Set();
   fillNext(grid, tiles, result, used);
   placements = result; staging = [];
-  console.timeEnd('generateRandom');
   render();
 }
 
@@ -319,16 +310,10 @@ function renderGrid() {
     }
 
     if (!p.tile.locked) {
-      el.addEventListener('click', () => {
-        dbg(`CLICK ${p.tile.name} rot=${p.tile.rot}`);
-        rotatePlacement(p);
-      });
+      el.addEventListener('click', () => rotatePlacement(p));
       el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
       el.addEventListener('dragend', () => { el.style.opacity = '1'; });
-      el.addEventListener('touchstart', (e) => {
-        dbg(`TOUCHSTART ${p.tile.name}`);
-        onTouchStart(e, 'grid', p);
-      }, { passive: true });
+      el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
     }
     c.appendChild(el);
   }
@@ -465,11 +450,11 @@ function handleDrop(clientX, clientY) {
       const tmpX = src.gx, tmpY = src.gy;
       src.gx = target.gx; src.gy = target.gy;
       target.gx = tmpX; target.gy = tmpY;
-      console.log(`Swap: ${src.tile.name} ↔ ${target.tile.name}`);
+  
     } else {
       // Different size: check if any locked tile would be displaced
       if (hasLockedOverlap(target.gx, target.gy, src.gw, src.gh, src)) {
-        console.log('Cancel: would displace locked tile');
+
         dragData = null; return;
       }
       const destX = target.gx, destY = target.gy;
@@ -479,12 +464,11 @@ function handleDrop(clientX, clientY) {
       for (const v of victims) toStaging(v);
       src.gx = destX; src.gy = destY;
       placements.push(src);
-      console.log(`Move: ${src.tile.name} → ${destX},${destY} (displaced ${victims.length} tiles)`);
+
     }
   } else if (dragData.source === 'grid' && !target) {
     const [gx, gy] = snapToGrid(px_x, px_y, fromPlacement.gw, fromPlacement.gh);
     if (hasLockedOverlap(gx, gy, fromPlacement.gw, fromPlacement.gh, fromPlacement)) {
-      console.log('Cancel: would displace locked tile');
       dragData = null; return;
     }
     const srcIdx = placements.indexOf(fromPlacement);
@@ -503,7 +487,6 @@ function handleDrop(clientX, clientY) {
       [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
     }
     if (hasLockedOverlap(gx, gy, gw, gh, null)) {
-      console.log('Cancel: would displace locked tile');
       dragData = null; return;
     }
     const idx = staging.indexOf(tile);
@@ -583,7 +566,6 @@ function onTouchEnd(e) {
   if (!touchMoved) {
     if (touchData.source === 'grid') {
       e.preventDefault(); // suppress synthetic click
-      dbg(`TOUCHEND-TAP ${touchData.placement.tile.name} → rotate (preventDefault called)`);
       rotatePlacement(touchData.placement);
     }
     touchData = null;
