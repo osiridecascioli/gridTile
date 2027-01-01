@@ -319,7 +319,10 @@ function renderGrid() {
     }
 
     if (!p.tile.locked) {
-      el.addEventListener('click', () => rotatePlacement(p));
+      el.addEventListener('click', () => {
+        if (lastTouchRotate && Date.now() - lastTouchRotate < 400) return;
+        rotatePlacement(p);
+      });
       el.addEventListener('dragstart', (e) => onDragStartGrid(e, p));
       el.addEventListener('dragend', () => { el.style.opacity = '1'; });
       el.addEventListener('touchstart', (e) => onTouchStart(e, 'grid', p), { passive: true });
@@ -355,6 +358,7 @@ function renderStaging() {
 
 // === INTERACTION ===
 let dragData = null; // { source: 'grid'|'staging', tileId, placement }
+let lastTouchRotate = 0;
 
 function rotatePlacement(p) {
   p.tile.rot = (p.tile.rot + 90) % 360;
@@ -575,7 +579,10 @@ function onTouchEnd(e) {
   if (!touchData) return;
 
   if (!touchMoved) {
-    if (touchData.source === 'grid') rotatePlacement(touchData.placement);
+    if (touchData.source === 'grid') {
+      rotatePlacement(touchData.placement);
+      lastTouchRotate = Date.now();
+    }
     touchData = null;
     return;
   }
