@@ -72,7 +72,7 @@ function isHalf(tile) {
 }
 
 function countsFull(tile) {
-  return tile.type === T.FULL || tile.type === T.HALF_PYLON;
+  return tile.type === T.FULL;
 }
 
 function shuffle(a) {
@@ -152,33 +152,45 @@ function validateLines(plcs) {
 // Strategy: find first empty cell, try fitting each remaining tile there.
 // Much faster than trying all positions for each tile.
 
-function generateRandom() {
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const tiles = shuffle(createAllTiles());
-    tiles.forEach(t => {
-      t.rot = randomRot();
-      t.locked = false;
-      if (isHalf(t)) t._orient = Math.random()<0.5 ? 'h' : 'v';
-    });
-    const grid = emptyGrid();
-    const result = [];
-    const used = new Set();
-    if (fillNext(grid, tiles, result, used) && validateLines(result)) {
-      placements = result;
-      staging = [];
-      render();
-      return;
-    }
-  }
-  // Fallback
+// Prepare a shuffled tile set with random orientations
+function prepareTiles() {
   const tiles = shuffle(createAllTiles());
   tiles.forEach(t => {
     t.rot = randomRot();
-    if (isHalf(t)) t._orient = Math.random()<0.5 ? 'h' : 'v';
+    t.locked = false;
+    if (isHalf(t)) t._orient = Math.random() < 0.5 ? 'h' : 'v';
   });
+  return tiles;
+}
+
+// Try to produce a valid layout (pure — no side effects)
+// Returns placement array or null
+function tryGenerateLayout() {
+  const tiles = prepareTiles();
+  const grid = emptyGrid();
+  const result = [];
+  const used = new Set();
+  if (fillNext(grid, tiles, result, used) && validateLines(result)) return result;
+  return null;
+}
+
+// Generate a valid layout with retries (pure — no side effects)
+function generateLayout(maxAttempts = 500) {
+  for (let i = 0; i < maxAttempts; i++) {
+    const layout = tryGenerateLayout();
+    if (layout) return layout;
+  }
+  // Fallback: return best-effort (may not pass validateLines)
+  const tiles = prepareTiles();
   const grid = emptyGrid(), result = [], used = new Set();
   fillNext(grid, tiles, result, used);
-  placements = result; staging = [];
+  return result;
+}
+
+// Generate and render (the only function that touches global state)
+function generateRandom() {
+  placements = generateLayout();
+  staging = [];
   render();
 }
 
@@ -275,16 +287,16 @@ function renderGrid() {
     el.appendChild(label);
 
     // Lock checkbox
-    const lockWrap = document.createElement('label');
-    lockWrap.className = 'lock-wrap';
-    lockWrap.addEventListener('click', e => e.stopPropagation());
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = !!p.tile.locked;
-    cb.addEventListener('change', () => { p.tile.locked = cb.checked; render(); });
-    lockWrap.appendChild(cb);
-    lockWrap.appendChild(document.createTextNode('🔒'));
-    el.appendChild(lockWrap);
+    // const lockWrap = document.createElement('label');
+    // lockWrap.className = 'lock-wrap';
+    // lockWrap.addEventListener('click', e => e.stopPropagation());
+    // const cb = document.createElement('input');
+    // cb.type = 'checkbox';
+    // cb.checked = !!p.tile.locked;
+    // cb.addEventListener('change', () => { p.tile.locked = cb.checked; render(); });
+    // lockWrap.appendChild(cb);
+    // lockWrap.appendChild(document.createTextNode('🔒'));
+    // el.appendChild(lockWrap);
 
     // Dot indicator for orientation (all tiles except empty)
     if (p.tile.type !== T.EMPTY) {
@@ -304,16 +316,43 @@ function renderGrid() {
   }
 }
 
+function rotateStaging(t) {
+  t.rot = (t.rot + 90) % 360;
+  if (isHalf(t)) t._orient = t._orient === 'h' ? 'v' : 'h';
+  renderStaging();
+}
+
 function renderStaging() {
   const el = document.getElementById('staging');
   el.innerHTML = '';
   for (const t of staging) {
     const d = document.createElement('div');
     d.className = 'tile ' + t.type;
-    d.style.width = '60px';
-    d.style.height = isHalf(t) ? '30px' : '60px';
-    d.textContent = t.name;
+    d.style.position = 'relative';
+    // Half tiles: flip visual dimensions based on orientation
+    if (isHalf(t)) {
+      d.style.width  = t._orient === 'h' ? '30px' : '60px';
+      d.style.height = t._orient === 'h' ? '60px' : '30px';
+    } else {
+      d.style.width = '60px';
+      d.style.height = '60px';
+    }
+    d.style.cursor = 'grab';
+
+    const label = document.createElement('span');
+    label.textContent = t.name;
+    d.appendChild(label);
+
+    // Dot indicator (same as grid tiles)
+    if (t.type !== T.EMPTY) {
+      const dot = document.createElement('span');
+      dot.className = 'rot-dot';
+      dot.style.cssText = dotStyle(t.rot);
+      d.appendChild(dot);
+    }
+
     d.draggable = true;
+    d.addEventListener('click', () => rotateStaging(t));
     d.addEventListener('dragstart', (e) => onDragStartStaging(e, t));
     d.addEventListener('dragend', () => { d.style.opacity = '1'; });
     d.addEventListener('touchstart', (e) => onTouchStart(e, 'staging', t), { passive: true });
@@ -665,6 +704,13 @@ function setGridSize(value) {
   generateRandom();
 }
 
+// === CLEAR ===
+function clearAll() {
+  for (const p of placements) staging.push(p.tile);
+  placements = [];
+  render();
+}
+
 // === LOCK ===
 function blockAll() {
   placements.forEach(p => p.tile.locked = true);
@@ -722,6 +768,69 @@ function loadFromUrl() {
   }
   render();
   return true;
+}
+
+// === ADJACENCY HELPERS ===
+// Collect all grid cells occupied by a placement
+function placementCells(p) {
+  const cells = [];
+  for (let y = p.gy; y < p.gy + p.gh; y++)
+    for (let x = p.gx; x < p.gx + p.gw; x++)
+      cells.push([x, y]);
+  return cells;
+}
+
+// Check if two placements share an edge on the internal grid
+function areAdjacent(a, b) {
+  const setB = new Set(placementCells(b).map(([x,y]) => `${x},${y}`));
+  return placementCells(a).some(([x, y]) =>
+    setB.has(`${x+1},${y}`) || setB.has(`${x-1},${y}`) ||
+    setB.has(`${x},${y+1}`) || setB.has(`${x},${y-1}`)
+  );
+}
+
+// Count adjacent pairs by type in a layout
+function countAdjacentPairs(layout) {
+  const halves = layout.filter(p => isHalf(p.tile));
+  const counts = { pp: 0, pe: 0, ee: 0 };
+  for (let i = 0; i < halves.length; i++) {
+    for (let j = i + 1; j < halves.length; j++) {
+      if (!areAdjacent(halves[i], halves[j])) continue;
+      const a = halves[i].tile.type, b = halves[j].tile.type;
+      if (a === T.HALF_PYLON && b === T.HALF_PYLON) counts.pp++;
+      else if (a === T.HALF_EMPTY && b === T.HALF_EMPTY) counts.ee++;
+      else counts.pe++;
+    }
+  }
+  return counts;
+}
+
+// === ADJACENCY STATS ===
+function runAdjacencyStats(N = 1000) {
+  const totals = { maps: 0, pp: 0, pe: 0, ee: 0 };
+
+  for (let n = 0; n < N; n++) {
+    const layout = tryGenerateLayout();
+    if (!layout) continue;
+    totals.maps++;
+    const pairs = countAdjacentPairs(layout);
+    totals.pp += pairs.pp;
+    totals.pe += pairs.pe;
+    totals.ee += pairs.ee;
+  }
+
+  const totalPairs = totals.pp + totals.pe + totals.ee;
+  console.log(`\n=== ADJACENCY STATS (${totals.maps} valid maps) ===`);
+  console.log(`Pylon ↔ Pylon:           ${totals.pp}  (${(totals.pp/totals.maps*100).toFixed(1)}% of maps)`);
+  console.log(`Pylon ↔ Half-Empty:      ${totals.pe}  (${(totals.pe/totals.maps*100).toFixed(1)}% of maps)`);
+  console.log(`Half-Empty ↔ Half-Empty: ${totals.ee}  (${(totals.ee/totals.maps*100).toFixed(1)}% of maps)`);
+  console.log(`---`);
+  console.log(`Among all adjacent half-tile pairs (${totalPairs}):`);
+  console.log(`  Pylon↔Pylon:  ${(totals.pp/totalPairs*100).toFixed(1)}%`);
+  console.log(`  Pylon↔Empty:  ${(totals.pe/totalPairs*100).toFixed(1)}%`);
+  console.log(`  Empty↔Empty:  ${(totals.ee/totalPairs*100).toFixed(1)}%`);
+  console.log(`\nExpected if purely random: Pylon↔Pylon ~6.7%, Pylon↔Empty ~53.3%, Empty↔Empty ~40%`);
+  return totals;
 }
 
 // === INIT ===
