@@ -129,8 +129,9 @@ function validateLines(plcs) {
 // Much faster than trying all positions for each tile.
 
 function generateRandom() {
-  // Fast: generate, then validate. Retry if invalid.
+  console.time('generateRandom');
   for (let attempt = 0; attempt < 100; attempt++) {
+    const t0 = performance.now();
     const tiles = shuffle(createAllTiles());
     tiles.forEach(t => {
       t.rot = randomRot();
@@ -139,14 +140,20 @@ function generateRandom() {
     const grid = emptyGrid();
     const result = [];
     const used = new Set();
-    if (fillNext(grid, tiles, result, used) && validateLines(result)) {
+    const filled = fillNext(grid, tiles, result, used);
+    const valid = filled && validateLines(result);
+    const ms = (performance.now() - t0).toFixed(1);
+    console.log(`Attempt ${attempt}: filled=${filled} valid=${valid} tiles=${result.length} (${ms}ms)`);
+    if (valid) {
       placements = result;
       staging = [];
+      console.timeEnd('generateRandom');
+      console.log('Placements:', placements.map(p => `${p.tile.name}@${p.gx},${p.gy} ${p.gw}x${p.gh}`));
       render();
       return;
     }
   }
-  // Fallback: accept without validation
+  console.warn('FALLBACK: no valid layout in 100 attempts');
   const tiles = shuffle(createAllTiles());
   tiles.forEach(t => {
     t.rot = randomRot();
@@ -155,6 +162,7 @@ function generateRandom() {
   const grid = emptyGrid(), result = [], used = new Set();
   fillNext(grid, tiles, result, used);
   placements = result; staging = [];
+  console.timeEnd('generateRandom');
   render();
 }
 
