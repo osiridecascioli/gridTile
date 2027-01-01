@@ -349,6 +349,7 @@ function handleDrop(clientX, clientY) {
   const rect = container.getBoundingClientRect();
   const px_x = clientX - rect.left;
   const px_y = clientY - rect.top;
+  const unit = container.clientWidth / G;
 
   let tile, gw, gh, fromPlacement;
   if (dragData.source === 'grid') {
@@ -364,7 +365,25 @@ function handleDrop(clientX, clientY) {
     fromPlacement = null;
   }
 
-  const [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
+  // Find which tile we're dropping onto
+  const gxMouse = px_x / unit;
+  const gyMouse = px_y / unit;
+  const target = placements.find(p =>
+    p !== fromPlacement &&
+    gxMouse >= p.gx && gxMouse < p.gx + p.gw &&
+    gyMouse >= p.gy && gyMouse < p.gy + p.gh
+  );
+
+  let gx, gy;
+  if (target) {
+    // Drop onto target tile's position
+    gx = target.gx;
+    gy = target.gy;
+  } else {
+    // Drop onto empty space: snap to grid
+    [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
+  }
+
   dropOnGrid(tile, gx, gy, gw, gh, fromPlacement);
   dragData = null;
   render();
