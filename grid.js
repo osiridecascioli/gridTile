@@ -212,9 +212,12 @@ function generateRandom() {
   }
   // fallback: generate without cluster check
   const tiles = shuffle(createAllTiles());
-  tiles.forEach(t => { if(isHalf(t)) t._orient=Math.random()<0.5?'h':'v'; });
-  const grid=emptyGrid(), result=[];
-  backtrack(grid,tiles,0,result);
+  tiles.forEach(t => {
+    t.rot = randomRot();
+    if(isHalf(t)) t._orient=Math.random()<0.5?'h':'v';
+  });
+  const grid=emptyGrid(), result=[], used=new Set();
+  fillNext(grid,tiles,result,used);
   placements=result; staging=[];
   render();
 }
