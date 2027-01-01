@@ -212,6 +212,12 @@ function tryPlaceRandom(tiles, skipValidation) {
   return validateNoThreeConsecutive();
 }
 
+// === DRAG & DROP STATE ===
+let draggedTile = null;
+let dragSource = null; // { type: 'grid', row, col } or { type: 'staging', index }
+let longPressTimer = null;
+let isDragging = false;
+
 // === RENDER ===
 
 function render() {
@@ -236,14 +242,16 @@ function renderGrid() {
       cellEl.dataset.row = r;
       cellEl.dataset.col = c;
 
+      // Drop target
+      cellEl.addEventListener('dragover', onDragOver);
+      cellEl.addEventListener('drop', (e) => onDropGrid(e, r, c));
+
       const tiles = grid[r][c];
       if (tiles.length === 1 && !isHalf(tiles[0])) {
-        // Full or empty tile
-        cellEl.appendChild(createTileEl(tiles[0], cellSize, cellSize));
+        cellEl.appendChild(createTileEl(tiles[0], cellSize, cellSize, 'grid', r, c));
       } else if (tiles.length >= 1) {
-        // Half tiles
         for (const t of tiles) {
-          cellEl.appendChild(createHalfTileEl(t, cellSize));
+          cellEl.appendChild(createHalfTileEl(t, cellSize, r, c));
         }
       }
       container.appendChild(cellEl);
@@ -251,18 +259,41 @@ function renderGrid() {
   }
 }
 
-function createTileEl(tile, w, h) {
+function makeDraggable(el, tile, sourceType, row, col, index) {
+  el.draggable = true;
+  el.addEventListener('dragstart', (e) => {
+    isDragging = true;
+    draggedTile = tile;
+    dragSource = sourceType === 'grid'
+      ? { type: 'grid', row, col }
+      : { type: 'staging', index };
+    el.style.opacity = '0.4';
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  el.addEventListener('dragend', () => {
+    isDragging = false;
+    el.style.opacity = '1';
+    draggedTile = null;
+    dragSource = null;
+  });
+}
+
+function createTileEl(tile, w, h, sourceType, row, col, index) {
   const el = document.createElement('div');
   el.className = 'tile ' + tile.type;
   el.style.width = w + 'px';
   el.style.height = h + 'px';
   el.textContent = tile.name;
   el.dataset.tileId = tile.id;
-  el.addEventListener('click', () => rotateTile(tile));
+
+  makeDraggable(el, tile, sourceType, row, col, index);
+  el.addEventListener('click', (e) => {
+    if (!isDragging) rotateTile(tile);
+  });
   return el;
 }
 
-function createHalfTileEl(tile, cellSize) {
+function createHalfTileEl(tile, cellSize, row, col) {
   const el = document.createElement('div');
   el.className = 'tile ' + tile.type;
   el.dataset.tileId = tile.id;
@@ -283,7 +314,10 @@ function createHalfTileEl(tile, cellSize) {
     el.style.left = '0';
   }
 
-  el.addEventListener('click', () => rotateTile(tile));
+  makeDraggable(el, tile, 'grid', row, col);
+  el.addEventListener('click', (e) => {
+    if (!isDragging) rotateTile(tile);
+  });
   return el;
 }
 
@@ -292,12 +326,97 @@ function rotateTile(tile) {
   render();
 }
 
+// === DROP HANDLERS ===
+
+function onDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+}
+
+function onDropGrid(e, targetRow, targetCol) {
+  e.preventDefault();
+  if (!draggedTile || !dragSource) return;
+
+  const tile = draggedTile;
+  const src = dragSource;
+
+  // Remove tile from source
+  removeTileFromSource(tile, src);
+
+  // What's currently in the target cell?
+  const targetTiles = grid[targetRow][targetCol];
+
+  // If dropping a full tile onto a cell that has tiles, send them to staging
+  if (!isHalf(tile)) {
+    for (const t of targetTiles) staging.push(t);
+    grid[targetRow][targetCol] = [tile];
+  } else {
+    // Half tile: try to fit into cell
+    // If cell has a full tile, move it to staging, place half
+    if (targetTiles.length === 1 && !isHalf(targetTiles[0])) {
+      staging.push(targetTiles[0]);
+      grid[targetRow][targetCol] = [tile];
+    } else if (targetTiles.length === 0) {
+      grid[targetRow][targetCol] = [tile];
+    } else if (targetTiles.length === 1 && isHalf(targetTiles[0])) {
+      // Check compatible orientation
+      const existing = targetTiles[0];
+      const opp = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+      const existingSide = getOccupiedSide(existing.rotation);
+      const needed = opp[existingSide];
+      // Auto-rotate the dropped half to fit
+      const rotForSide = { left: 0, top: 90, right: 180, bottom: 270 };
+      tile.rotation = rotForSide[needed];
+      grid[targetRow][targetCol] = [existing, tile];
+    } else {
+      // Cell full with 2 halves — swap one to staging
+      staging.push(targetTiles.pop());
+      const existing = targetTiles[0];
+      const opp = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' };
+      const existingSide = getOccupiedSide(existing.rotation);
+      const rotForSide = { left: 0, top: 90, right: 180, bottom: 270 };
+      tile.rotation = rotForSide[opp[existingSide]];
+      grid[targetRow][targetCol] = [existing, tile];
+    }
+  }
+
+  draggedTile = null;
+  dragSource = null;
+  render();
+}
+
+function removeTileFromSource(tile, src) {
+  if (src.type === 'grid') {
+    const cell = grid[src.row][src.col];
+    const idx = cell.findIndex(t => t.id === tile.id);
+    if (idx !== -1) cell.splice(idx, 1);
+  } else {
+    const idx = staging.findIndex(t => t.id === tile.id);
+    if (idx !== -1) staging.splice(idx, 1);
+  }
+}
+
+// === STAGING DROP ===
+
 function renderStaging() {
   const el = document.getElementById('staging');
   el.innerHTML = '';
-  for (const t of staging) {
-    el.appendChild(createTileEl(t, 60, 60));
+  el.addEventListener('dragover', onDragOver);
+  el.addEventListener('drop', onDropStaging);
+  for (let i = 0; i < staging.length; i++) {
+    const t = staging[i];
+    el.appendChild(createTileEl(t, 60, 60, 'staging', null, null, i));
   }
+}
+
+function onDropStaging(e) {
+  e.preventDefault();
+  if (!draggedTile || !dragSource) return;
+  removeTileFromSource(draggedTile, dragSource);
+  staging.push(draggedTile);
+  draggedTile = null;
+  dragSource = null;
+  render();
 }
 
 // Init on load
