@@ -196,6 +196,10 @@ h1 {
     _dbg.prepend(line);
     if (_dbg.children.length > 30) _dbg.lastChild.remove();
   }
+  dbg('Debug panel ready');
+  window.onerror = function(msg, src, line) {
+    dbg('ERROR: ' + msg + ' @ ' + src + ':' + line);
+  };
   </script>
   <script src="grid.js"></script>
 </body>
