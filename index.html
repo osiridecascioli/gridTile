@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Necromunda Grid Generator</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #1a1a2e;
+  color: #eee;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px;
+}
+h1 {
+  font-size: 1.3rem;
+  margin-bottom: 8px;
+  color: #e94560;
+}
+#controls {
+  margin-bottom: 12px;
+  display: flex;
+  gap: 8px;
+}
+#controls button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  background: #e94560;
+  color: #fff;
+  font-size: 0.9rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#controls button:active { background: #c73650; }
+
+/* --- Grid --- */
+#grid-container {
+  position: relative;
+  width: min(90vw, 90vh);
+  height: min(90vw, 90vh);
+  background: #16213e;
+  border: 2px solid #0f3460;
+  border-radius: 8px;
+}
+.cell {
+  position: absolute;
+  border: 1px solid #0f3460;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.tile {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  font-weight: bold;
+  text-align: center;
+  text-transform: uppercase;
+  cursor: grab;
+  user-select: none;
+  border-radius: 4px;
+  transition: transform 0.3s;
+}
+.tile.full       { background: #533483; }
+.tile.half-pylon { background: #e94560; }
+.tile.half-empty { background: #2a2a4a; color: #666; }
+.tile.empty      { background: #111; color: #444; }
+
+/* --- Sidebar / staging area --- */
+#staging {
+  margin-top: 12px;
+  width: min(90vw, 90vh);
+  min-height: 60px;
+  background: #16213e;
+  border: 2px dashed #0f3460;
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+#staging:empty::after {
+  content: 'Area di parcheggio (trascina qui)';
+  color: #444;
+  font-size: 0.8rem;
+}
+#staging .tile {
+  width: 60px;
+  height: 60px;
+  font-size: 0.55rem;
+}
+</style>
+</head>
+<body>
+  <h1>⚔️ Necromunda Battlefield</h1>
+  <div id="controls">
+    <button onclick="generateRandom()">🎲 Genera</button>
+  </div>
+  <div id="grid-container"></div>
+  <div id="staging"></div>
+
+  <script src="grid.js"></script>
+</body>
+</html>
