@@ -11,19 +11,38 @@ const T = {
 
 function createAllTiles() {
   return [
-    { id:'arena',   type:T.FULL,       name:'Arena' },
-    { id:'mercato', type:T.FULL,       name:'Mercato' },
-    { id:'tempio',  type:T.FULL,       name:'Tempio' },
-    { id:'vasche',  type:T.FULL,       name:'Vasche' },
-    { id:'tunnel',  type:T.FULL,       name:'Tunnel' },
-    { id:'pylon-a', type:T.HALF_PYLON, name:'Pilone ½A' },
-    { id:'pylon-b', type:T.HALF_PYLON, name:'Pilone ½B' },
-    { id:'half-e1', type:T.HALF_EMPTY, name:'Vuota ½1' },
-    { id:'half-e2', type:T.HALF_EMPTY, name:'Vuota ½2' },
-    { id:'half-e3', type:T.HALF_EMPTY, name:'Vuota ½3' },
-    { id:'half-e4', type:T.HALF_EMPTY, name:'Vuota ½4' },
-    { id:'empty',   type:T.EMPTY,      name:'Vuota' },
+    { id:'arena',   type:T.FULL,       name:'Arena',      rot:0 },
+    { id:'mercato', type:T.FULL,       name:'Mercato',    rot:0 },
+    { id:'tempio',  type:T.FULL,       name:'Tempio',     rot:0 },
+    { id:'vasche',  type:T.FULL,       name:'Vasche',     rot:0 },
+    { id:'tunnel',  type:T.FULL,       name:'Tunnel',     rot:0 },
+    { id:'pylon-a', type:T.HALF_PYLON, name:'Pilone ½A',  rot:0 },
+    { id:'pylon-b', type:T.HALF_PYLON, name:'Pilone ½B',  rot:0 },
+    { id:'half-e1', type:T.HALF_EMPTY, name:'Vuota ½1',   rot:0 },
+    { id:'half-e2', type:T.HALF_EMPTY, name:'Vuota ½2',   rot:0 },
+    { id:'half-e3', type:T.HALF_EMPTY, name:'Vuota ½3',   rot:0 },
+    { id:'half-e4', type:T.HALF_EMPTY, name:'Vuota ½4',   rot:0 },
+    { id:'empty',   type:T.EMPTY,      name:'Vuota',      rot:0 },
   ];
+}
+
+// Dot position based on rotation (clockwise):
+// rot 0   -> bottom center
+// rot 90  -> left center
+// rot 180 -> top center
+// rot 270 -> right center
+function dotStyle(rot) {
+  switch (rot) {
+    case 0:   return 'bottom:4px; left:50%; transform:translateX(-50%);';
+    case 90:  return 'left:4px; top:50%; transform:translateY(-50%);';
+    case 180: return 'top:4px; left:50%; transform:translateX(-50%);';
+    case 270: return 'right:4px; top:50%; transform:translateY(-50%);';
+  }
+  return '';
+}
+
+function randomRot() {
+  return [0,90,180,270][Math.floor(Math.random()*4)];
 }
 
 // Half tile -> 0.5x1 or 1x0.5. Full/Empty -> 1x1.
@@ -116,8 +135,8 @@ function validateClusters(plcs) {
 // === GENERATION (backtracking) ===
 function generate() {
   const tiles = shuffle(createAllTiles());
-  // Assign random orientation to halves
   tiles.forEach(t => {
+    t.rot = randomRot();
     if (isHalf(t)) t._orient = Math.random()<0.5 ? 'h' : 'v';
   });
 
@@ -191,9 +210,21 @@ function renderGrid() {
     el.style.top = (p.gy * unit) + 'px';
     el.style.width = (p.gw * unit - 2) + 'px';
     el.style.height = (p.gh * unit - 2) + 'px';
-    el.textContent = p.tile.name;
     el.dataset.tileId = p.tile.id;
     el.draggable = true;
+
+    // Name label
+    const label = document.createElement('span');
+    label.textContent = p.tile.name;
+    el.appendChild(label);
+
+    // Dot indicator for orientation (all tiles except empty)
+    if (p.tile.type !== T.EMPTY) {
+      const dot = document.createElement('span');
+      dot.className = 'rot-dot';
+      dot.style.cssText = dotStyle(p.tile.rot);
+      el.appendChild(dot);
+    }
 
     el.addEventListener('click', () => rotatePlacement(p));
     el.addEventListener('dragstart', (e) => onDragStart(e, p));
@@ -216,11 +247,15 @@ function renderStaging() {
 
 // === INTERACTION ===
 function rotatePlacement(p) {
-  if (!isHalf(p.tile)) return; // full tiles are square, no visible rotation
-  // Swap orientation: h <-> v means swap gw/gh
-  const oldW = p.gw, oldH = p.gh;
-  p.gw = oldH; p.gh = oldW;
-  p.tile._orient = p.tile._orient === 'h' ? 'v' : 'h';
+  // Rotate 90° clockwise
+  p.tile.rot = (p.tile.rot + 90) % 360;
+
+  // Half tiles also swap shape
+  if (isHalf(p.tile)) {
+    const oldW = p.gw, oldH = p.gh;
+    p.gw = oldH; p.gh = oldW;
+    p.tile._orient = p.tile._orient === 'h' ? 'v' : 'h';
+  }
   render();
 }
 
