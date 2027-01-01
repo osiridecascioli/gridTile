@@ -371,8 +371,10 @@ function snapToGrid(px_x, px_y, gw, gh) {
   const container = document.getElementById('grid-container');
   const unitX = container.clientWidth / GC;
   const unitY = container.clientHeight / GR;
-  let gx = Math.round(px_x / unitX);
-  let gy = Math.round(px_y / unitY);
+  // Subtract half tile size to center the tile on the cursor,
+  // matching the drop-highlight preview in showHighlight().
+  let gx = Math.round(px_x / unitX - gw / 2);
+  let gy = Math.round(px_y / unitY - gh / 2);
   gx = Math.max(0, Math.min(GC - gw, gx));
   gy = Math.max(0, Math.min(GR - gh, gy));
   return [gx, gy];
@@ -415,6 +417,7 @@ function onDragStartGrid(e, p) {
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', p.tile.id);
   e.target.style.opacity = '0.4';
+  console.log(`[drag] START from grid — tile="${p.tile.name}" (${p.tile.id}) at grid(${p.gx},${p.gy}) size ${p.gw}x${p.gh}`);
 }
 
 function onDragStartStaging(e, tile) {
@@ -422,6 +425,7 @@ function onDragStartStaging(e, tile) {
   e.dataTransfer.effectAllowed = 'move';
   e.dataTransfer.setData('text/plain', tile.id);
   e.target.style.opacity = '0.4';
+  console.log(`[drag] START from staging — tile="${tile.name}" (${tile.id})`);
 }
 
 function handleDrop(clientX, clientY) {
@@ -443,8 +447,13 @@ function handleDrop(clientX, clientY) {
     gyMouse >= p.gy && gyMouse < p.gy + p.gh
   );
 
+  console.log(`[drag] DROP — source="${dragData.source}" tile="${dragData.tileId}" px(${px_x.toFixed(1)},${px_y.toFixed(1)}) → grid(${gxMouse.toFixed(2)},${gyMouse.toFixed(2)}) target=${target ? `"${target.tile.name}"` : 'none'}`);
+
   // Can't drop onto a locked tile
-  if (target && target.tile.locked) { dragData = null; return; }
+  if (target && target.tile.locked) {
+    console.log(`[drag] DROP cancelled — target "${target.tile.name}" is locked`);
+    dragData = null; return;
+  }
 
   // Helper: check if any overlapping tile is locked (cancel if so)
   function hasLockedOverlap(gx, gy, gw, gh, exclude) {
@@ -456,21 +465,23 @@ function handleDrop(clientX, clientY) {
     const sameSize = src.gw === target.gw && src.gh === target.gh;
     if (sameSize) {
       // Same size: clean swap
+      console.log(`[drag] SWAP (same size) "${src.tile.name}" grid(${src.gx},${src.gy}) ↔ "${target.tile.name}" grid(${target.gx},${target.gy})`);
       const tmpX = src.gx, tmpY = src.gy;
       src.gx = target.gx; src.gy = target.gy;
       target.gx = tmpX; target.gy = tmpY;
-  
-    } else {
-      // Different size: check if any locked tile would be displaced
-      if (hasLockedOverlap(target.gx, target.gy, src.gw, src.gh, src)) {
 
+    } else {
+      // Different size: snap to cursor (same logic as highlight), not to target's origin
+      const [destX, destY] = snapToGrid(px_x, px_y, src.gw, src.gh);
+      if (hasLockedOverlap(destX, destY, src.gw, src.gh, src)) {
+        console.log(`[drag] DROP cancelled — locked tile would be displaced at grid(${destX},${destY})`);
         dragData = null; return;
       }
-      const destX = target.gx, destY = target.gy;
+      console.log(`[drag] MOVE over target (different size) "${src.tile.name}" → grid(${destX},${destY}), displacing overlapping tiles to staging`);
       const srcIdx = placements.indexOf(src);
       placements.splice(srcIdx, 1);
       const victims = overlapping(destX, destY, src.gw, src.gh, null);
-      for (const v of victims) toStaging(v);
+      for (const v of victims) { console.log(`[drag]   displaced "${v.tile.name}" to staging`); toStaging(v); }
       src.gx = destX; src.gy = destY;
       placements.push(src);
 
@@ -478,30 +489,30 @@ function handleDrop(clientX, clientY) {
   } else if (dragData.source === 'grid' && !target) {
     const [gx, gy] = snapToGrid(px_x, px_y, fromPlacement.gw, fromPlacement.gh);
     if (hasLockedOverlap(gx, gy, fromPlacement.gw, fromPlacement.gh, fromPlacement)) {
+      console.log(`[drag] DROP cancelled — locked tile overlaps destination grid(${gx},${gy})`);
       dragData = null; return;
     }
+    console.log(`[drag] MOVE to empty space "${fromPlacement.tile.name}" → grid(${gx},${gy})`);
     const srcIdx = placements.indexOf(fromPlacement);
     placements.splice(srcIdx, 1);
     const victims = overlapping(gx, gy, fromPlacement.gw, fromPlacement.gh, null);
-    for (const v of victims) toStaging(v);
+    for (const v of victims) { console.log(`[drag]   displaced "${v.tile.name}" to staging`); toStaging(v); }
     fromPlacement.gx = gx; fromPlacement.gy = gy;
     placements.push(fromPlacement);
   } else if (dragData.source === 'staging') {
     const tile = dragData.tile;
     const [gw, gh] = tileSize(tile);
-    let gx, gy;
-    if (target) {
-      gx = target.gx; gy = target.gy;
-    } else {
-      [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
-    }
+    // Always snap to cursor (same as highlight), regardless of whether there's a target under it
+    const [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
     if (hasLockedOverlap(gx, gy, gw, gh, null)) {
+      console.log(`[drag] DROP cancelled — locked tile overlaps destination grid(${gx},${gy})`);
       dragData = null; return;
     }
+    console.log(`[drag] PLACE from staging "${tile.name}" → grid(${gx},${gy}) size ${gw}x${gh}`);
     const idx = staging.indexOf(tile);
     if (idx !== -1) staging.splice(idx, 1);
     const victims = overlapping(gx, gy, gw, gh, null);
-    for (const v of victims) toStaging(v);
+    for (const v of victims) { console.log(`[drag]   displaced "${v.tile.name}" to staging`); toStaging(v); }
     placements.push({ tile, gx, gy, gw, gh });
   }
 
@@ -523,10 +534,14 @@ function setupGridDrop() {
     const [gw, gh] = getDragSize();
     showHighlight(e.clientX, e.clientY, gw, gh);
   });
-  container.addEventListener('dragleave', hideHighlight);
+  container.addEventListener('dragleave', e => {
+    console.log('[drag] LEFT grid-container');
+    hideHighlight();
+  });
   container.addEventListener('drop', e => {
     e.preventDefault();
     hideHighlight();
+    console.log('[drag] DROP event on grid-container at client(' + e.clientX + ',' + e.clientY + ')');
     handleDrop(e.clientX, e.clientY);
   });
 }
@@ -537,6 +552,7 @@ function setupStagingDrop() {
   el.addEventListener('drop', e => {
     e.preventDefault();
     if (!dragData || dragData.source !== 'grid') return;
+    console.log(`[drag] DROP on staging — moving "${dragData.placement.tile.name}" from grid to staging`);
     toStaging(dragData.placement);
     dragData = null;
     render();
@@ -555,9 +571,11 @@ function onTouchStart(e, source, pOrTile) {
   if (source === 'grid') {
     touchData.placement = pOrTile;
     touchData.tileId = pOrTile.tile.id;
+    console.log(`[touch] START from grid — tile="${pOrTile.tile.name}" (${pOrTile.tile.id}) at grid(${pOrTile.gx},${pOrTile.gy})`);
   } else {
     touchData.tile = pOrTile;
     touchData.tileId = pOrTile.id;
+    console.log(`[touch] START from staging — tile="${pOrTile.name}" (${pOrTile.id})`);
   }
 }
 
@@ -568,10 +586,12 @@ function onTouchMove(e) {
   const dy = touch.clientY - touchData.startY;
   if (!touchMoved && Math.abs(dx) + Math.abs(dy) > 10) {
     touchMoved = true;
+    const name = touchData.source === 'grid' ? touchData.placement.tile.name : touchData.tile.name;
+    console.log(`[touch] DRAG started for "${name}" (threshold exceeded: dx=${dx.toFixed(1)}, dy=${dy.toFixed(1)})`);
     // Create ghost element
     ghostEl = document.createElement('div');
     ghostEl.className = 'tile-ghost';
-    ghostEl.textContent = touchData.source === 'grid' ? touchData.placement.tile.name : touchData.tile.name;
+    ghostEl.textContent = name;
     document.body.appendChild(ghostEl);
   }
   if (touchMoved && ghostEl) {
@@ -596,6 +616,7 @@ function onTouchEnd(e) {
 
   if (!touchMoved) {
     if (touchData.source === 'grid') {
+      console.log(`[touch] TAP (no drag) on "${touchData.placement.tile.name}" — rotating`);
       e.preventDefault(); // suppress synthetic click
       rotatePlacement(touchData.placement);
     }
@@ -610,14 +631,20 @@ function onTouchEnd(e) {
   const gridRect = container.getBoundingClientRect();
   const stagingRect = stagingEl.getBoundingClientRect();
 
-  if (cx >= gridRect.left && cx <= gridRect.right && cy >= gridRect.top && cy <= gridRect.bottom) {
+  const inGrid = cx >= gridRect.left && cx <= gridRect.right && cy >= gridRect.top && cy <= gridRect.bottom;
+  const inStaging = cx >= stagingRect.left && cx <= stagingRect.right && cy >= stagingRect.top && cy <= stagingRect.bottom;
+  const tileName = touchData.source === 'grid' ? touchData.placement.tile.name : touchData.tile.name;
+  console.log(`[touch] END for "${tileName}" at client(${cx},${cy}) → ${inGrid ? 'grid' : inStaging ? 'staging' : 'outside'}`);
+
+  if (inGrid) {
     // Reuse handleDrop by setting dragData
     dragData = touchData.source === 'grid'
       ? { source: 'grid', placement: touchData.placement }
       : { source: 'staging', tile: touchData.tile };
     handleDrop(cx, cy);
-  } else if (cx >= stagingRect.left && cx <= stagingRect.right && cy >= stagingRect.top && cy <= stagingRect.bottom) {
+  } else if (inStaging) {
     if (touchData.source === 'grid') {
+      console.log(`[touch] MOVED "${touchData.placement.tile.name}" from grid to staging`);
       toStaging(touchData.placement);
       render();
     }
