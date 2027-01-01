@@ -286,32 +286,24 @@ function rotatePlacement(p) {
   render();
 }
 
-// --- Find placement at grid pixel coords ---
-function placementAtPx(px_x, px_y) {
+// --- Snap pixel coords to nearest grid-aligned position for a tile size ---
+function snapToGrid(px_x, px_y, gw, gh) {
   const container = document.getElementById('grid-container');
   const unit = container.clientWidth / G;
-  const gx = px_x / unit;
-  const gy = px_y / unit;
-  return placements.find(p =>
-    gx >= p.gx && gx < p.gx + p.gw &&
-    gy >= p.gy && gy < p.gy + p.gh
-  );
+  let gx = Math.round(px_x / unit);
+  let gy = Math.round(px_y / unit);
+  gx = Math.max(0, Math.min(G - gw, gx));
+  gy = Math.max(0, Math.min(G - gh, gy));
+  return [gx, gy];
 }
 
-// --- Swap two placements (positions, not tiles) ---
-function swapPlacements(a, b) {
-  const tmpGx = a.gx, tmpGy = a.gy, tmpGw = a.gw, tmpGh = a.gh;
-  // If same size, just swap positions
-  if (a.gw === b.gw && a.gh === b.gh) {
-    a.gx = b.gx; a.gy = b.gy;
-    b.gx = tmpGx; b.gy = tmpGy;
-    return true;
-  }
-  // Different sizes: swap tiles instead of positions
-  const tmpTile = a.tile;
-  a.tile = b.tile;
-  b.tile = tmpTile;
-  return true;
+// --- Find all placements overlapping a rect ---
+function overlapping(gx, gy, gw, gh, exclude) {
+  return placements.filter(p =>
+    p !== exclude &&
+    p.gx < gx + gw && p.gx + p.gw > gx &&
+    p.gy < gy + gh && p.gy + p.gh > gy
+  );
 }
 
 // --- Move grid tile to staging ---
@@ -322,12 +314,17 @@ function toStaging(p) {
   placements.splice(idx, 1);
 }
 
-// --- Move staging tile to grid position ---
-function fromStaging(tile, gx, gy) {
-  const idx = staging.indexOf(tile);
-  if (idx === -1) return;
-  staging.splice(idx, 1);
-  const [gw, gh] = tileSize(tile);
+// --- Drop a tile onto the grid: displace overlapping tiles to staging ---
+function dropOnGrid(tile, gx, gy, gw, gh, fromPlacement) {
+  // Remove dragged tile from current position (if from grid)
+  if (fromPlacement) {
+    const idx = placements.indexOf(fromPlacement);
+    if (idx !== -1) placements.splice(idx, 1);
+  }
+  // Move all overlapping tiles to staging
+  const victims = overlapping(gx, gy, gw, gh, null);
+  for (const v of victims) toStaging(v);
+  // Place tile
   placements.push({ tile, gx, gy, gw, gh });
 }
 
@@ -346,32 +343,39 @@ function onDragStartStaging(e, tile) {
   e.target.style.opacity = '0.4';
 }
 
+function handleDrop(clientX, clientY) {
+  if (!dragData) return;
+  const container = document.getElementById('grid-container');
+  const rect = container.getBoundingClientRect();
+  const px_x = clientX - rect.left;
+  const px_y = clientY - rect.top;
+
+  let tile, gw, gh, fromPlacement;
+  if (dragData.source === 'grid') {
+    tile = dragData.placement.tile;
+    gw = dragData.placement.gw;
+    gh = dragData.placement.gh;
+    fromPlacement = dragData.placement;
+  } else {
+    tile = dragData.tile;
+    [gw, gh] = tileSize(tile);
+    const idx = staging.indexOf(tile);
+    if (idx !== -1) staging.splice(idx, 1);
+    fromPlacement = null;
+  }
+
+  const [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
+  dropOnGrid(tile, gx, gy, gw, gh, fromPlacement);
+  dragData = null;
+  render();
+}
+
 function setupGridDrop() {
   const container = document.getElementById('grid-container');
   container.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
   container.addEventListener('drop', e => {
     e.preventDefault();
-    if (!dragData) return;
-    const rect = container.getBoundingClientRect();
-    const px_x = e.clientX - rect.left;
-    const px_y = e.clientY - rect.top;
-    const target = placementAtPx(px_x, px_y);
-
-    if (dragData.source === 'grid') {
-      if (target && target !== dragData.placement) {
-        swapPlacements(dragData.placement, target);
-      }
-    } else if (dragData.source === 'staging') {
-      if (target) {
-        // Replace target: send it to staging, put dragged tile in its spot
-        const tile = dragData.tile;
-        const gx = target.gx, gy = target.gy;
-        toStaging(target);
-        fromStaging(tile, gx, gy);
-      }
-    }
-    dragData = null;
-    render();
+    handleDrop(e.clientX, e.clientY);
   });
 }
 
@@ -430,42 +434,33 @@ function onTouchEnd(e) {
   if (!touchData) return;
 
   if (!touchMoved) {
-    // Tap = rotate
     if (touchData.source === 'grid') rotatePlacement(touchData.placement);
     touchData = null;
     return;
   }
 
-  // Find drop target
   const touch = e.changedTouches[0];
+  const cx = touch.clientX, cy = touch.clientY;
   const container = document.getElementById('grid-container');
   const stagingEl = document.getElementById('staging');
   const gridRect = container.getBoundingClientRect();
   const stagingRect = stagingEl.getBoundingClientRect();
 
-  const cx = touch.clientX, cy = touch.clientY;
-
   if (cx >= gridRect.left && cx <= gridRect.right && cy >= gridRect.top && cy <= gridRect.bottom) {
-    // Dropped on grid
-    const target = placementAtPx(cx - gridRect.left, cy - gridRect.top);
-    if (touchData.source === 'grid' && target && target !== touchData.placement) {
-      swapPlacements(touchData.placement, target);
-    } else if (touchData.source === 'staging' && target) {
-      const tile = touchData.tile;
-      const gx = target.gx, gy = target.gy;
-      toStaging(target);
-      fromStaging(tile, gx, gy);
-    }
+    // Reuse handleDrop by setting dragData
+    dragData = touchData.source === 'grid'
+      ? { source: 'grid', placement: touchData.placement }
+      : { source: 'staging', tile: touchData.tile };
+    handleDrop(cx, cy);
   } else if (cx >= stagingRect.left && cx <= stagingRect.right && cy >= stagingRect.top && cy <= stagingRect.bottom) {
-    // Dropped on staging
     if (touchData.source === 'grid') {
       toStaging(touchData.placement);
+      render();
     }
   }
 
   touchData = null;
   touchMoved = false;
-  render();
 }
 
 document.addEventListener('touchmove', onTouchMove, { passive: false });
