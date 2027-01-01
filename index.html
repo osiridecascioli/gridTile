@@ -26,6 +26,15 @@ h1 {
   display: flex;
   gap: 8px;
 }
+#controls select {
+  padding: 8px;
+  border: none;
+  border-radius: 6px;
+  background: #0f3460;
+  color: #fff;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
 #controls button {
   padding: 8px 16px;
   border: none;
@@ -46,6 +55,7 @@ h1 {
   background: #16213e;
   border: 2px solid #0f3460;
   border-radius: 8px;
+  overflow: hidden;
 }
 .cell {
   position: absolute;
@@ -84,6 +94,7 @@ h1 {
 .tile.half-pylon { background: #e94560; }
 .tile.half-empty { background: #2a2a4a; color: #666; }
 .tile.empty      { background: #111; color: #444; }
+.tile.extra      { background: #2d6a4f; }
 .tile.locked {
   outline: 2px solid #e94560;
   cursor: default;
@@ -163,6 +174,11 @@ h1 {
 <body>
   <h1>⚔️ Necromunda Battlefield</h1>
   <div id="controls">
+    <select id="grid-size" onchange="setGridSize(this.value)">
+      <option value="3x3" selected>3×3</option>
+      <option value="3x4">3×4</option>
+      <option value="4x4">4×4</option>
+    </select>
     <button onclick="generateRandom()">🎲 Genera</button>
     <button onclick="blockAll()">🔒 Blocca tutti</button>
     <button onclick="unlockAll()">🔓 Sblocca tutti</button>

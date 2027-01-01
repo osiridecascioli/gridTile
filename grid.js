@@ -1,29 +1,43 @@
-// === CONSTANTS ===
-const BOARD = 3; // 3x3 tile-units
-const G = 6;     // 6x6 internal grid (each tile-unit = 2 cells)
+// === GRID SIZE ===
+let ROWS = 3, COLS = 3;
+let GR, GC; // internal grid dimensions
+function updateGridSize() { GR = ROWS * 2; GC = COLS * 2; }
+updateGridSize();
 
 const T = {
   FULL: 'full',
   HALF_PYLON: 'half-pylon',
   HALF_EMPTY: 'half-empty',
   EMPTY: 'empty',
+  EXTRA: 'extra',
 };
 
+// Base tiles (always present)
+const BASE_TILES = [
+  { id:'arena',   type:T.FULL,       name:'Arena' },
+  { id:'mercato', type:T.FULL,       name:'Mercato' },
+  { id:'tempio',  type:T.FULL,       name:'Tempio' },
+  { id:'vasche',  type:T.FULL,       name:'Vasche' },
+  { id:'tunnel',  type:T.FULL,       name:'Tunnel' },
+  { id:'pylon-a', type:T.HALF_PYLON, name:'Pilone ½A' },
+  { id:'pylon-b', type:T.HALF_PYLON, name:'Pilone ½B' },
+  { id:'half-e1', type:T.HALF_EMPTY, name:'Vuota ½1' },
+  { id:'half-e2', type:T.HALF_EMPTY, name:'Vuota ½2' },
+  { id:'half-e3', type:T.HALF_EMPTY, name:'Vuota ½3' },
+  { id:'half-e4', type:T.HALF_EMPTY, name:'Vuota ½4' },
+  { id:'empty',   type:T.EMPTY,      name:'Vuota' },
+];
+// Base = 9 tile-units (5 full + 3 half-pairs + 1 empty)
+
 function createAllTiles() {
-  return [
-    { id:'arena',   type:T.FULL,       name:'Arena',      rot:0 },
-    { id:'mercato', type:T.FULL,       name:'Mercato',    rot:0 },
-    { id:'tempio',  type:T.FULL,       name:'Tempio',     rot:0 },
-    { id:'vasche',  type:T.FULL,       name:'Vasche',     rot:0 },
-    { id:'tunnel',  type:T.FULL,       name:'Tunnel',     rot:0 },
-    { id:'pylon-a', type:T.HALF_PYLON, name:'Pilone ½A',  rot:0 },
-    { id:'pylon-b', type:T.HALF_PYLON, name:'Pilone ½B',  rot:0 },
-    { id:'half-e1', type:T.HALF_EMPTY, name:'Vuota ½1',   rot:0 },
-    { id:'half-e2', type:T.HALF_EMPTY, name:'Vuota ½2',   rot:0 },
-    { id:'half-e3', type:T.HALF_EMPTY, name:'Vuota ½3',   rot:0 },
-    { id:'half-e4', type:T.HALF_EMPTY, name:'Vuota ½4',   rot:0 },
-    { id:'empty',   type:T.EMPTY,      name:'Vuota',      rot:0 },
-  ];
+  const tiles = BASE_TILES.map(t => ({ ...t, rot: 0 }));
+  const totalNeeded = ROWS * COLS; // tile-units
+  const baseUnits = 9; // 5*1 + 6*0.5 + 1*1
+  const extra = totalNeeded - baseUnits;
+  for (let i = 1; i <= extra; i++) {
+    tiles.push({ id:`extra-${i}`, type:T.EXTRA, name:`Extra ${i}`, rot:0 });
+  }
+  return tiles;
 }
 
 // Dot position based on rotation (clockwise):
@@ -48,8 +62,7 @@ function randomRot() {
 // Half tile -> 0.5x1 or 1x0.5. Full/Empty -> 1x1.
 // On the 6x6 grid: full=2x2, half=1x2 or 2x1.
 function tileSize(tile) {
-  if (tile.type === T.FULL || tile.type === T.EMPTY) return [2, 2];
-  // half: randomly vertical or horizontal cut
+  if (tile.type === T.FULL || tile.type === T.EMPTY || tile.type === T.EXTRA) return [2, 2];
   return tile._orient === 'h' ? [1, 2] : [2, 1];
 }
 
@@ -92,11 +105,11 @@ let staging = [];
 
 // === 6x6 GRID HELPERS ===
 function emptyGrid() {
-  return Array.from({length:G}, () => Array(G).fill(null));
+  return Array.from({length:GR}, () => Array(GC).fill(null));
 }
 
 function canPlace(grid, gx, gy, gw, gh) {
-  if (gx+gw > G || gy+gh > G) return false;
+  if (gx+gw > GC || gy+gh > GR) return false;
   for (let y=gy; y<gy+gh; y++)
     for (let x=gx; x<gx+gw; x++)
       if (grid[y][x] !== null) return false;
@@ -116,10 +129,10 @@ function undoPlace(grid, gx, gy, gw, gh) {
 }
 
 // === ADJACENCY VALIDATION ===
-// No 3 consecutive full tiles in any row or column.
-// Build coarse 3x3 grid, then check lines.
+// No 3+ consecutive full in a row AND 3+ consecutive full in a column
+// crossing at the same cell. (3 in row alone = OK, 3 in col alone = OK)
 function validateLines(plcs) {
-  const coarse = Array.from({length:3}, ()=>Array(3).fill(false));
+  const coarse = Array.from({length:ROWS}, ()=>Array(COLS).fill(false));
   for (const p of plcs) {
     if (!countsFull(p.tile)) continue;
     const cx1 = Math.floor(p.gx / 2);
@@ -128,14 +141,24 @@ function validateLines(plcs) {
     const cy2 = Math.floor((p.gy + p.gh - 1) / 2);
     for (let cy=cy1; cy<=cy2; cy++)
       for (let cx=cx1; cx<=cx2; cx++)
-        if (cy<3 && cx<3) coarse[cy][cx] = true;
+        if (cy<ROWS && cx<COLS) coarse[cy][cx] = true;
   }
-  // Check rows: no 3 consecutive
-  for (let r=0; r<3; r++)
-    if (coarse[r][0] && coarse[r][1] && coarse[r][2]) return false;
-  // Check columns: no 3 consecutive
-  for (let c=0; c<3; c++)
-    if (coarse[0][c] && coarse[1][c] && coarse[2][c]) return false;
+  // For each cell, check if it's in a 3+ run in BOTH row and column
+  for (let r=0; r<ROWS; r++) {
+    for (let c=0; c<COLS; c++) {
+      if (!coarse[r][c]) continue;
+      // Count consecutive full in this row containing (r,c)
+      let rowRun = 1;
+      for (let cc=c-1; cc>=0 && coarse[r][cc]; cc--) rowRun++;
+      for (let cc=c+1; cc<COLS && coarse[r][cc]; cc++) rowRun++;
+      // Count consecutive full in this column containing (r,c)
+      let colRun = 1;
+      for (let rr=r-1; rr>=0 && coarse[rr][c]; rr--) colRun++;
+      for (let rr=r+1; rr<ROWS && coarse[rr][c]; rr++) colRun++;
+      // Bad only if BOTH are 3+
+      if (rowRun >= 3 && colRun >= 3) return false;
+    }
+  }
   return true;
 }
 
@@ -145,7 +168,7 @@ function validateLines(plcs) {
 
 function generateRandom() {
   console.time('generateRandom');
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 500; attempt++) {
     const t0 = performance.now();
     const tiles = shuffle(createAllTiles());
     tiles.forEach(t => {
@@ -183,8 +206,8 @@ function generateRandom() {
 }
 
 function firstEmpty(grid) {
-  for (let y=0; y<G; y++)
-    for (let x=0; x<G; x++)
+  for (let y=0; y<GR; y++)
+    for (let x=0; x<GC; x++)
       if (grid[y][x] === null) return [x, y];
   return null;
 }
@@ -237,17 +260,27 @@ function render() {
 function renderGrid() {
   const c = document.getElementById('grid-container');
   c.innerHTML = '';
-  const px = c.clientWidth;
-  const unit = px / G; // pixels per grid cell
+  // Set aspect ratio based on grid dimensions
+  const maxSide = Math.min(window.innerWidth * 0.9, window.innerHeight * 0.75);
+  const aspect = COLS / ROWS;
+  if (aspect >= 1) {
+    c.style.width = maxSide + 'px';
+    c.style.height = (maxSide / aspect) + 'px';
+  } else {
+    c.style.height = maxSide + 'px';
+    c.style.width = (maxSide * aspect) + 'px';
+  }
+  const unitX = c.clientWidth / GC;
+  const unitY = c.clientHeight / GR;
 
   for (const p of placements) {
     const el = document.createElement('div');
     el.className = 'tile ' + p.tile.type + (p.tile.locked ? ' locked' : '');
     el.style.position = 'absolute';
-    el.style.left = (p.gx * unit) + 'px';
-    el.style.top = (p.gy * unit) + 'px';
-    el.style.width = (p.gw * unit - 2) + 'px';
-    el.style.height = (p.gh * unit - 2) + 'px';
+    el.style.left = (p.gx * unitX) + 'px';
+    el.style.top = (p.gy * unitY) + 'px';
+    el.style.width = (p.gw * unitX - 2) + 'px';
+    el.style.height = (p.gh * unitY - 2) + 'px';
     el.dataset.tileId = p.tile.id;
     el.draggable = !p.tile.locked;
 
@@ -336,11 +369,12 @@ function rotatePlacement(p) {
 // --- Snap pixel coords to nearest grid-aligned position for a tile size ---
 function snapToGrid(px_x, px_y, gw, gh) {
   const container = document.getElementById('grid-container');
-  const unit = container.clientWidth / G;
-  let gx = Math.round(px_x / unit);
-  let gy = Math.round(px_y / unit);
-  gx = Math.max(0, Math.min(G - gw, gx));
-  gy = Math.max(0, Math.min(G - gh, gy));
+  const unitX = container.clientWidth / GC;
+  const unitY = container.clientHeight / GR;
+  let gx = Math.round(px_x / unitX);
+  let gy = Math.round(px_y / unitY);
+  gx = Math.max(0, Math.min(GC - gw, gx));
+  gy = Math.max(0, Math.min(GR - gh, gy));
   return [gx, gy];
 }
 
@@ -396,11 +430,12 @@ function handleDrop(clientX, clientY) {
   const rect = container.getBoundingClientRect();
   const px_x = clientX - rect.left;
   const px_y = clientY - rect.top;
-  const unit = container.clientWidth / G;
+  const unitX = container.clientWidth / GC;
+  const unitY = container.clientHeight / GR;
 
   // Find which tile we're dropping onto
-  const gxMouse = px_x / unit;
-  const gyMouse = px_y / unit;
+  const gxMouse = px_x / unitX;
+  const gyMouse = px_y / unitY;
   const fromPlacement = dragData.source === 'grid' ? dragData.placement : null;
   const target = placements.find(p =>
     p !== fromPlacement &&
@@ -571,6 +606,14 @@ function onTouchEnd(e) {
 
 document.addEventListener('touchmove', onTouchMove, { passive: false });
 document.addEventListener('touchend', onTouchEnd);
+
+// === GRID SIZE CHANGE ===
+function setGridSize(value) {
+  const [r, c] = value.split('x').map(Number);
+  ROWS = r; COLS = c;
+  updateGridSize();
+  generateRandom();
+}
 
 // === LOCK ===
 function blockAll() {
