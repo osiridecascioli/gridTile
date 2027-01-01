@@ -133,6 +133,9 @@ function validateClusters(plcs) {
 }
 
 // === GENERATION (backtracking) ===
+// Strategy: find first empty cell, try fitting each remaining tile there.
+// Much faster than trying all positions for each tile.
+
 function generate() {
   const tiles = shuffle(createAllTiles());
   tiles.forEach(t => {
@@ -142,8 +145,9 @@ function generate() {
 
   const grid = emptyGrid();
   const result = [];
+  const used = new Set();
 
-  if (backtrack(grid, tiles, 0, result)) {
+  if (fillNext(grid, tiles, result, used)) {
     if (validateClusters(result)) {
       placements = result;
       staging = [];
@@ -153,25 +157,50 @@ function generate() {
   return false;
 }
 
-function backtrack(grid, tiles, idx, result) {
-  if (idx >= tiles.length) return true;
-  const tile = tiles[idx];
-  const [gw, gh] = tileSize(tile);
+// Find first empty cell (top-left scan)
+function firstEmpty(grid) {
+  for (let y=0; y<G; y++)
+    for (let x=0; x<G; x++)
+      if (grid[y][x] === null) return [x, y];
+  return null;
+}
 
-  // Try all positions, shuffled
-  const positions = [];
-  for (let gy=0; gy<G; gy++)
-    for (let gx=0; gx<G; gx++)
-      positions.push([gx,gy]);
-  const shuf = shuffle(positions);
+function fillNext(grid, tiles, result, used) {
+  const empty = firstEmpty(grid);
+  if (!empty) return true; // board full
+  const [ex, ey] = empty;
 
-  for (const [gx,gy] of shuf) {
-    if (canPlace(grid, gx, gy, gw, gh)) {
-      doPlace(grid, gx, gy, gw, gh, tile.id);
-      result.push({ tile, gx, gy, gw, gh });
-      if (backtrack(grid, tiles, idx+1, result)) return true;
+  // Try each unused tile at this position
+  const order = shuffle([...tiles.keys()].filter(i => !used.has(i)));
+  for (const i of order) {
+    const tile = tiles[i];
+    const [gw, gh] = tileSize(tile);
+
+    if (canPlace(grid, ex, ey, gw, gh)) {
+      doPlace(grid, ex, ey, gw, gh, tile.id);
+      result.push({ tile, gx:ex, gy:ey, gw, gh });
+      used.add(i);
+      if (fillNext(grid, tiles, result, used)) return true;
+      used.delete(i);
       result.pop();
-      undoPlace(grid, gx, gy, gw, gh);
+      undoPlace(grid, ex, ey, gw, gh);
+    }
+
+    // For halves, also try the other orientation
+    if (isHalf(tile)) {
+      const origOrient = tile._orient;
+      tile._orient = origOrient === 'h' ? 'v' : 'h';
+      const [gw2, gh2] = tileSize(tile);
+      if (canPlace(grid, ex, ey, gw2, gh2)) {
+        doPlace(grid, ex, ey, gw2, gh2, tile.id);
+        result.push({ tile, gx:ex, gy:ey, gw:gw2, gh:gh2 });
+        used.add(i);
+        if (fillNext(grid, tiles, result, used)) return true;
+        used.delete(i);
+        result.pop();
+        undoPlace(grid, ex, ey, gw2, gh2);
+      }
+      tile._orient = origOrient; // restore
     }
   }
   return false;
