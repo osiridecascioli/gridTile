@@ -66,20 +66,6 @@ function tileSize(tile) {
   return tile._orient === 'h' ? [1, 2] : [2, 1];
 }
 
-// === IMAGE LOADING ===
-// Tracks which tile IDs have images available
-const tileImages = {};
-const ALL_IDS = ['arena','mercato','tempio','vasche','tunnel',
-  'pylon-a','pylon-b','half-e1','half-e2','half-e3','half-e4','empty'];
-
-function preloadImages() {
-  for (const id of ALL_IDS) {
-    const img = new Image();
-    img.onload = () => { tileImages[id] = true; render(); };
-    img.onerror = () => { tileImages[id] = false; };
-    img.src = `img/${id}.jpg`;
-  }
-}
 
 function isHalf(tile) {
   return tile.type === T.HALF_PYLON || tile.type === T.HALF_EMPTY;
@@ -261,10 +247,18 @@ function renderGrid() {
     c.style.height = maxSide + 'px';
     c.style.width = (maxSide * aspect) + 'px';
   }
-  const unitX = c.clientWidth / GC;
-  const unitY = c.clientHeight / GR;
+  // Force reflow to get correct dimensions
+  const cWidth = c.clientWidth || parseFloat(c.style.width);
+  const cHeight = c.clientHeight || parseFloat(c.style.height);
+  const unitX = cWidth / GC;
+  const unitY = cHeight / GR;
+  console.log(`renderGrid: ${COLS}x${ROWS} container=${cWidth}x${cHeight} unit=${unitX.toFixed(1)}x${unitY.toFixed(1)}`);
 
   for (const p of placements) {
+    // Clamp to grid bounds
+    p.gx = Math.max(0, Math.min(GC - p.gw, p.gx));
+    p.gy = Math.max(0, Math.min(GR - p.gh, p.gy));
+
     const el = document.createElement('div');
     el.className = 'tile ' + p.tile.type + (p.tile.locked ? ' locked' : '');
     el.style.position = 'absolute';
@@ -275,19 +269,10 @@ function renderGrid() {
     el.dataset.tileId = p.tile.id;
     el.draggable = !p.tile.locked;
 
-    // Tile image (if available) or name label
-    const imgSrc = `img/${p.tile.id}.jpg`;
-    if (tileImages[p.tile.id]) {
-      const img = document.createElement('img');
-      img.className = 'tile-img';
-      img.src = imgSrc;
-      img.style.transform = `rotate(${p.tile.rot}deg)`;
-      el.appendChild(img);
-    } else {
-      const label = document.createElement('span');
-      label.textContent = p.tile.name;
-      el.appendChild(label);
-    }
+    // Name label
+    const label = document.createElement('span');
+    label.textContent = p.tile.name;
+    el.appendChild(label);
 
     // Lock checkbox
     const lockWrap = document.createElement('label');
@@ -327,15 +312,7 @@ function renderStaging() {
     d.className = 'tile ' + t.type;
     d.style.width = '60px';
     d.style.height = isHalf(t) ? '30px' : '60px';
-    if (tileImages[t.id]) {
-      const img = document.createElement('img');
-      img.className = 'tile-img';
-      img.src = `img/${t.id}.jpg`;
-      img.style.transform = `rotate(${t.rot}deg)`;
-      d.appendChild(img);
-    } else {
-      d.textContent = t.name;
-    }
+    d.textContent = t.name;
     d.draggable = true;
     d.addEventListener('dragstart', (e) => onDragStartStaging(e, t));
     d.addEventListener('dragend', () => { d.style.opacity = '1'; });
@@ -721,7 +698,6 @@ function loadFromUrl() {
 }
 
 // === INIT ===
-preloadImages();
 if (!loadFromUrl()) generateRandom();
 setupGridDrop();
 setupStagingDrop();
