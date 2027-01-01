@@ -351,40 +351,47 @@ function handleDrop(clientX, clientY) {
   const px_y = clientY - rect.top;
   const unit = container.clientWidth / G;
 
-  let tile, gw, gh, fromPlacement;
-  if (dragData.source === 'grid') {
-    tile = dragData.placement.tile;
-    gw = dragData.placement.gw;
-    gh = dragData.placement.gh;
-    fromPlacement = dragData.placement;
-  } else {
-    tile = dragData.tile;
-    [gw, gh] = tileSize(tile);
-    const idx = staging.indexOf(tile);
-    if (idx !== -1) staging.splice(idx, 1);
-    fromPlacement = null;
-  }
-
   // Find which tile we're dropping onto
   const gxMouse = px_x / unit;
   const gyMouse = px_y / unit;
+  const fromPlacement = dragData.source === 'grid' ? dragData.placement : null;
   const target = placements.find(p =>
     p !== fromPlacement &&
     gxMouse >= p.gx && gxMouse < p.gx + p.gw &&
     gyMouse >= p.gy && gyMouse < p.gy + p.gh
   );
 
-  let gx, gy;
-  if (target) {
-    // Drop onto target tile's position
-    gx = target.gx;
-    gy = target.gy;
-  } else {
-    // Drop onto empty space: snap to grid
-    [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
+  if (dragData.source === 'grid' && target) {
+    // GRID → GRID: swap positions
+    const src = fromPlacement;
+    const tmpX = src.gx, tmpY = src.gy;
+    src.gx = target.gx; src.gy = target.gy;
+    target.gx = tmpX; target.gy = tmpY;
+    console.log(`Swap: ${src.tile.name} ↔ ${target.tile.name}`);
+  } else if (dragData.source === 'grid' && !target) {
+    // GRID → empty space: move there
+    const [gx, gy] = snapToGrid(px_x, px_y, fromPlacement.gw, fromPlacement.gh);
+    fromPlacement.gx = gx;
+    fromPlacement.gy = gy;
+  } else if (dragData.source === 'staging') {
+    // STAGING → GRID
+    const tile = dragData.tile;
+    const [gw, gh] = tileSize(tile);
+    let gx, gy;
+    if (target) {
+      gx = target.gx; gy = target.gy;
+    } else {
+      [gx, gy] = snapToGrid(px_x, px_y, gw, gh);
+    }
+    // Remove from staging
+    const idx = staging.indexOf(tile);
+    if (idx !== -1) staging.splice(idx, 1);
+    // Displace overlapping tiles to staging
+    const victims = overlapping(gx, gy, gw, gh, null);
+    for (const v of victims) toStaging(v);
+    placements.push({ tile, gx, gy, gw, gh });
   }
 
-  dropOnGrid(tile, gx, gy, gw, gh, fromPlacement);
   dragData = null;
   render();
 }
