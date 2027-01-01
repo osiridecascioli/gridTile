@@ -101,34 +101,26 @@ function undoPlace(grid, gx, gy, gw, gh) {
 }
 
 // === ADJACENCY VALIDATION ===
-// After full placement, check no cluster of >2 "full" tiles.
-// Work on coarse 3x3: a coarse cell is full if ANY full-counting tile overlaps it.
-function validateClusters(plcs) {
+// No 3 consecutive full tiles in any row or column.
+// Build coarse 3x3 grid, then check lines.
+function validateLines(plcs) {
   const coarse = Array.from({length:3}, ()=>Array(3).fill(false));
   for (const p of plcs) {
     if (!countsFull(p.tile)) continue;
-    // Which coarse cells does this piece overlap?
     const cx1 = Math.floor(p.gx / 2);
     const cy1 = Math.floor(p.gy / 2);
     const cx2 = Math.floor((p.gx + p.gw - 1) / 2);
     const cy2 = Math.floor((p.gy + p.gh - 1) / 2);
     for (let cy=cy1; cy<=cy2; cy++)
       for (let cx=cx1; cx<=cx2; cx++)
-        coarse[cy][cx] = true;
+        if (cy<3 && cx<3) coarse[cy][cx] = true;
   }
-  // Flood fill — no component > 2
-  const vis = Array.from({length:3}, ()=>Array(3).fill(false));
-  const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
-  function fill(r,c) {
-    if (r<0||r>2||c<0||c>2||vis[r][c]||!coarse[r][c]) return 0;
-    vis[r][c]=true;
-    let s=1;
-    for (const [dr,dc] of dirs) s+=fill(r+dr,c+dc);
-    return s;
-  }
-  for (let r=0;r<3;r++)
-    for (let c=0;c<3;c++)
-      if (!vis[r][c]&&coarse[r][c]&&fill(r,c)>2) return false;
+  // Check rows: no 3 consecutive
+  for (let r=0; r<3; r++)
+    if (coarse[r][0] && coarse[r][1] && coarse[r][2]) return false;
+  // Check columns: no 3 consecutive
+  for (let c=0; c<3; c++)
+    if (coarse[0][c] && coarse[1][c] && coarse[2][c]) return false;
   return true;
 }
 
@@ -148,7 +140,7 @@ function generate() {
   const used = new Set();
 
   if (fillNext(grid, tiles, result, used)) {
-    if (validateClusters(result)) {
+    if (validateLines(result)) {
       placements = result;
       staging = [];
       return true;
@@ -207,18 +199,11 @@ function fillNext(grid, tiles, result, used) {
 }
 
 function generateRandom() {
-  for (let i=0; i<50; i++) {
+  for (let i=0; i<200; i++) {
     if (generate()) { render(); return; }
   }
-  // fallback: generate without cluster check
-  const tiles = shuffle(createAllTiles());
-  tiles.forEach(t => {
-    t.rot = randomRot();
-    if(isHalf(t)) t._orient=Math.random()<0.5?'h':'v';
-  });
-  const grid=emptyGrid(), result=[], used=new Set();
-  fillNext(grid,tiles,result,used);
-  placements=result; staging=[];
+  // fallback after 200 attempts — accept best effort
+  generate();
   render();
 }
 
